@@ -181,7 +181,7 @@ where
 }
 
 async fn handle_client(stream: TcpStream, state: Arc<BridgeState>) -> anyhow::Result<()> {
-    let (stream, _client_id, leftover, compressed) = do_handshake(stream, false).await?;
+    let (stream, _client_id, leftover, compressed, _encoding) = do_handshake(stream, false).await?;
     let config = crate::get_ws_config();
 
     if compressed {

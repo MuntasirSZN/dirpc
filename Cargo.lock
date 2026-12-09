@@ -1068,6 +1068,7 @@ dependencies = [
  "ahash",
  "anyhow",
  "async-broadcast",
+ "bumpalo",
  "bytes",
  "clap",
  "clap-verbosity-flag",
@@ -1075,6 +1076,7 @@ dependencies = [
  "compact_str",
  "compio",
  "cyper",
+ "fasteetf",
  "fst",
  "futures-channel",
  "futures-util",
@@ -1196,6 +1198,20 @@ name = "fast-float2"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c6e8948ce679d00a02a94739ea185595dca7118ed04feb991127e443bd3d761f"
+
+[[package]]
+name = "fasteetf"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b6176619be351b0666213c23e7563ca33a72fc7c3131f94fbc9dd0d609785966"
+dependencies = [
+ "bumpalo",
+ "cpufeatures 0.3.1",
+ "miniz_oxide",
+ "serde_core",
+ "thiserror",
+ "zlib-rs",
+]
 
 [[package]]
 name = "fastrand"
@@ -2057,6 +2073,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c"
 dependencies = [
  "adler2",
+ "serde",
  "simd-adler32",
 ]
 

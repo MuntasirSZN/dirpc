@@ -9,7 +9,9 @@ use serde_json::json;
 use tracing::{debug, info, warn};
 
 use crate::server::ServerState;
-use detectable::{DetectableDb, cache_db_path, load_detectable_entries};
+use detectable::{
+    DetectableDb, apply_overrides, cache_db_path, load_entries_with_overrides, load_overrides,
+};
 
 /// Information about a single running process.
 #[derive(Debug, Clone)]
@@ -86,19 +88,46 @@ pub async fn start_process_scanner(state: Arc<ServerState>) {
     use sysinfo::System;
 
     let db_path = cache_db_path();
+    let overrides = load_overrides();
 
     // ── Initial load ─────────────────────────────────────────────────────────
-    let mut db = match DetectableDb::open(&db_path) {
-        Ok(d) if !d.is_empty() => {
+    // A user override file can add or replace detected apps. When it exists we
+    // rebuild from the cached entries so overrides apply without a network trip.
+    let cached = DetectableDb::open(&db_path).ok().filter(|d| !d.is_empty());
+    let rebuilt = match cached {
+        Some(d) if overrides.is_empty() => {
             info!(
                 "Process scanner started (redb open, {} exe names in FST)",
                 d.fst_len()
             );
-            d
+            Some(d)
         }
-        _ => {
+        Some(d) => {
+            let mut entries = d.entries().unwrap_or_default();
+            apply_overrides(&mut entries, overrides.clone());
+            match DetectableDb::rebuild(&db_path, &entries).await {
+                Ok(rebuilt) => {
+                    info!(
+                        "Applied {} detection override(s), {} exe names in FST",
+                        overrides.len(),
+                        rebuilt.fst_len()
+                    );
+                    Some(rebuilt)
+                }
+                Err(e) => {
+                    warn!("Failed to apply detection overrides: {e}");
+                    Some(d)
+                }
+            }
+        }
+        None => None,
+    };
+
+    let mut db = match rebuilt {
+        Some(db) => db,
+        None => {
             info!("Building detectable database from Discord API…");
-            let entries = load_detectable_entries().await;
+            let entries = load_entries_with_overrides().await;
             match DetectableDb::rebuild(&db_path, &entries).await {
                 Ok(d) => {
                     info!(
@@ -134,7 +163,7 @@ pub async fn start_process_scanner(state: Arc<ServerState>) {
 
         // ── Weekly refresh ───────────────────────────────────────────────────
         if last_refresh.elapsed().as_secs() > 7 * 24 * 3600 {
-            let entries = load_detectable_entries().await;
+            let entries = load_entries_with_overrides().await;
             if entries.is_empty() {
                 // 304 Not-Modified or network error: keep using the existing db.
                 debug!("Detectable list unchanged (304 or network error); keeping existing db");

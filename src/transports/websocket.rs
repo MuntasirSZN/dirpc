@@ -19,6 +19,14 @@ use tracing::{debug, info, warn};
 use crate::server::{READY_PAYLOAD, SOCKET_QUEUE_CAPACITY, ServerState};
 use crate::types::RpcMessage;
 
+/// Wire encoding negotiated in the upgrade query.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Encoding {
+    Json,
+    /// erlpack / Erlang External Term Format.
+    Etf,
+}
+
 const MAX_WS_HANDSHAKE_BYTES: usize = 16 * 1024;
 const DEFLATE_RESPONSE: &str =
     "permessage-deflate; server_no_context_takeover; client_no_context_takeover";
@@ -62,10 +70,28 @@ impl WsWriter for CompioCompressedSplitWriter<TcpStream> {
 /// An empty origin (direct / non-browser connections) is permitted, as are the
 /// official Discord web domains.
 pub fn validate_origin(origin: &str) -> bool {
-    matches!(
+    if matches!(
         origin,
-        "" | "https://discord.com" | "https://ptb.discord.com" | "https://canary.discord.com"
-    )
+        "" | "https://discord.com"
+            | "https://ptb.discord.com"
+            | "https://canary.discord.com"
+            | "https://streamkit.discord.com"
+    ) {
+        return true;
+    }
+
+    // Alternative Discord clients often run from a local dev server, so their
+    // Origin is `http://localhost[:port]` or `http://127.0.0.1[:port]`
+    // (arRPC issues #66 and #152).
+    for host in ["http://localhost", "http://127.0.0.1"] {
+        if let Some(rest) = origin.strip_prefix(host)
+            && (rest.is_empty()
+                || (rest.starts_with(':') && rest[1..].bytes().all(|byte| byte.is_ascii_digit())))
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// Parse query parameters from the raw HTTP request line.
@@ -142,7 +168,7 @@ pub async fn start_ws_server(
 pub(crate) async fn do_handshake(
     mut stream: TcpStream,
     validate: bool,
-) -> anyhow::Result<(TcpStream, CompactString, Option<Bytes>, bool)> {
+) -> anyhow::Result<(TcpStream, CompactString, Option<Bytes>, bool, Encoding)> {
     let mut buf = BytesMut::with_capacity(4096);
 
     loop {
@@ -168,6 +194,19 @@ pub(crate) async fn do_handshake(
 
         let (v, encoding, client_id) = parse_query(&buf);
         let client_id = CompactString::from(client_id);
+        let encoding = match encoding.unwrap_or("json") {
+            "json" => Encoding::Json,
+            "etf" => Encoding::Etf,
+            other => {
+                stream
+                    .write_all(
+                        http_error_response("400 Bad Request", "unsupported encoding").into_bytes(),
+                    )
+                    .await
+                    .0?;
+                return Err(anyhow::anyhow!("WS: unsupported encoding {other}"));
+            }
+        };
 
         if validate {
             if v != Some(1) {
@@ -176,17 +215,6 @@ pub(crate) async fn do_handshake(
                     .await
                     .0?;
                 return Err(anyhow::anyhow!("WS: v must be 1"));
-            }
-
-            if encoding != Some("json") {
-                stream
-                    .write_all(
-                        http_error_response("400 Bad Request", "encoding must be json")
-                            .into_bytes(),
-                    )
-                    .await
-                    .0?;
-                return Err(anyhow::anyhow!("WS: encoding must be json"));
             }
 
             if !validate_origin(req.origin.unwrap_or("")) {
@@ -213,7 +241,36 @@ pub(crate) async fn do_handshake(
         } else {
             None
         };
-        return Ok((stream, client_id, leftover, compressed));
+        return Ok((stream, client_id, leftover, compressed, encoding));
+    }
+}
+
+fn frame_for(payload: &str, encoding: Encoding) -> anyhow::Result<Message> {
+    match encoding {
+        Encoding::Json => Ok(Message::text(payload)),
+        Encoding::Etf => Ok(Message::binary(crate::etf::encode_json(payload)?)),
+    }
+}
+
+async fn send_payload<W: WsWriter>(
+    writer: &mut W,
+    payload: &str,
+    encoding: Encoding,
+) -> anyhow::Result<()> {
+    writer.send_msg(frame_for(payload, encoding)?).await?;
+    Ok(())
+}
+
+fn parse_inbound(msg: Message, encoding: Encoding) -> anyhow::Result<Option<RpcMessage>> {
+    match (encoding, msg) {
+        (Encoding::Json, Message::Text(text)) => {
+            Ok(Some(serde_json::from_slice::<RpcMessage>(&text)?))
+        }
+        (Encoding::Etf, Message::Binary(bytes)) => {
+            let json = crate::etf::decode_to_json(&bytes)?;
+            Ok(Some(serde_json::from_str::<RpcMessage>(&json)?))
+        }
+        _ => Ok(None),
     }
 }
 
@@ -224,13 +281,17 @@ async fn serve_connection<R, W>(
     state: Arc<ServerState>,
     client_id: CompactString,
     socket_id: u64,
+    encoding: Encoding,
 ) -> anyhow::Result<()>
 where
     R: WsReader,
     W: WsWriter + 'static,
 {
     // Send DISPATCH/READY.
-    if writer.send_msg(Message::text(READY_PAYLOAD)).await.is_err() {
+    if send_payload(&mut writer, READY_PAYLOAD, encoding)
+        .await
+        .is_err()
+    {
         return Ok(());
     }
 
@@ -241,8 +302,15 @@ where
     // has to cancel a pending compio read to wait for a server-side message.
     compio::runtime::spawn(async move {
         while let Ok(json) = rx.recv().await {
-            if writer.send_msg(Message::text(&json)).await.is_err() {
-                break;
+            match frame_for(&json, encoding) {
+                Ok(frame) => {
+                    if writer.send_msg(frame).await.is_err() {
+                        break;
+                    }
+                }
+                Err(e) => {
+                    warn!("Failed to encode RPC response: {e}");
+                }
             }
         }
     })
@@ -250,17 +318,23 @@ where
 
     loop {
         match reader.next_msg().await {
-            Some(Ok(Message::Text(text))) => match serde_json::from_slice::<RpcMessage>(&text) {
-                Ok(rpc_msg) => {
-                    if let Some(resp) = state.handle_message(socket_id, &client_id, &rpc_msg).await
-                    {
-                        state.send_to_socket(socket_id, resp).await;
-                    }
+            Some(Ok(msg)) => {
+                if matches!(msg, Message::Close(_)) {
+                    break;
                 }
-                Err(e) => warn!("Bad WS JSON: {e}"),
-            },
-            Some(Ok(Message::Close(_))) | None => break,
-            Some(Ok(_)) => {}
+                match parse_inbound(msg, encoding) {
+                    Ok(Some(rpc_msg)) => {
+                        if let Some(resp) =
+                            state.handle_message(socket_id, &client_id, &rpc_msg).await
+                        {
+                            state.send_to_socket(socket_id, resp).await;
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(e) => warn!("Bad WS message: {e}"),
+                }
+            }
+            None => break,
             Some(Err(e)) => {
                 debug!("WS recv error: {e}");
                 break;
@@ -273,13 +347,13 @@ where
 }
 
 async fn handle_connection(stream: TcpStream, state: Arc<ServerState>) -> anyhow::Result<()> {
-    let (stream, client_id, leftover, compressed) = do_handshake(stream, true).await?;
+    let (stream, client_id, leftover, compressed, encoding) = do_handshake(stream, true).await?;
     let config = crate::get_ws_config();
 
     let socket_id = state.next_id();
     debug!(
-        "WS connected: client_id={} socket_id={} compressed={}",
-        client_id, socket_id, compressed
+        "WS connected: client_id={} socket_id={} compressed={} encoding={:?}",
+        client_id, socket_id, compressed, encoding
     );
 
     if compressed {
@@ -291,17 +365,27 @@ async fn handle_connection(stream: TcpStream, state: Arc<ServerState>) -> anyhow
             stream, config, deflate, leftover,
         );
         let (reader, writer) = ws.split();
-        serve_connection(reader, writer, state, client_id, socket_id).await
+        serve_connection(reader, writer, state, client_id, socket_id, encoding).await
     } else {
         let ws = CompioWebSocketStream::server_with_leftover(stream, config, leftover);
         let (reader, writer) = ws.split();
-        serve_connection(reader, writer, state, client_id, socket_id).await
+        serve_connection(reader, writer, state, client_id, socket_id, encoding).await
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::http_error_response;
+
+    #[test]
+    fn test_local_and_streamkit_origins_are_allowed() {
+        use super::validate_origin;
+        assert!(validate_origin("https://streamkit.discord.com"));
+        assert!(validate_origin("http://localhost:5173"));
+        assert!(validate_origin("http://127.0.0.1"));
+        assert!(!validate_origin("http://localhost.evil.example"));
+        assert!(!validate_origin("https://reactive.fugi.tech"));
+    }
 
     #[test]
     fn test_http_error_response_has_correct_content_length() {

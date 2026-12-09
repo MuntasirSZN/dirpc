@@ -87,6 +87,49 @@ pub(crate) fn cache_fst_path() -> PathBuf {
     cache_dir().join("detectable.fst")
 }
 
+/// User-provided detectable entries (same JSON shape as Discord's API).
+pub(crate) fn override_path() -> PathBuf {
+    cache_dir().join("detectable_override.json")
+}
+
+/// Read the user's detection overrides. A malformed file is ignored with a
+/// warning rather than disabling detection entirely.
+pub(crate) fn load_overrides() -> Vec<DetectableEntry> {
+    let Ok(bytes) = std::fs::read(override_path()) else {
+        return Vec::new();
+    };
+    match serde_json::from_slice::<Vec<DetectableEntry>>(&bytes) {
+        Ok(entries) => entries,
+        Err(e) => {
+            warn!("Invalid detection overrides in {:?}: {e}", override_path());
+            Vec::new()
+        }
+    }
+}
+
+/// Apply overrides by application id: existing entries are replaced, new ids
+/// are appended. This mirrors Discord's "Registered Games" custom entries.
+pub(crate) fn apply_overrides(entries: &mut Vec<DetectableEntry>, overrides: Vec<DetectableEntry>) {
+    for override_entry in overrides {
+        if let Some(existing) = entries
+            .iter_mut()
+            .find(|entry| entry.id == override_entry.id)
+        {
+            *existing = override_entry;
+        } else {
+            entries.push(override_entry);
+        }
+    }
+}
+
+/// Fetch the Discord list and fold in the user's overrides.
+pub(crate) async fn load_entries_with_overrides() -> Vec<DetectableEntry> {
+    let mut entries = load_detectable_entries().await;
+    let overrides = load_overrides();
+    apply_overrides(&mut entries, overrides);
+    entries
+}
+
 fn cache_etag_path() -> PathBuf {
     cache_dir().join("detectable.etag")
 }
@@ -448,6 +491,27 @@ impl DetectableDb {
     /// Number of unique executable names known to the FST.
     pub fn fst_len(&self) -> usize {
         self.fst.len()
+    }
+
+    /// Reconstruct all entries from the on-disk redb table.
+    pub fn entries(&self) -> anyhow::Result<Vec<DetectableEntry>> {
+        let read_txn: ReadTransaction = self.db.begin_read()?;
+        let apps: redb::ReadOnlyTable<&str, &[u8]> = match read_txn.open_table(APPS_TABLE) {
+            Ok(table) => table,
+            Err(_) => return Ok(Vec::new()),
+        };
+
+        let mut entries = Vec::new();
+        for item in apps.iter()? {
+            let (_, value) = item?;
+            let mut aligned = rkyv::util::AlignedVec::<RKYV_ALIGNMENT>::new();
+            aligned.extend_from_slice(value.value());
+            let archived = rkyv::access::<ArchivedDetectableEntry, rkyv::rancor::Error>(&aligned)?;
+            entries.push(rkyv::deserialize::<DetectableEntry, rkyv::rancor::Error>(
+                archived,
+            )?);
+        }
+        Ok(entries)
     }
 
     // ── internals ─────────────────────────────────────────────────────────────
@@ -882,6 +946,13 @@ pub fn path_variants(path: &str) -> SmallVec<[CompactString; 8]> {
                 variants.push(CompactString::from(cleaned));
             }
         }
+        // Discord's desktop client also strips platform identifiers before
+        // matching native Linux/macOS games (arrpc #108).
+        for marker in ["_linux", "_osx", ".exe"] {
+            if let Some(cleaned) = suffix.strip_suffix(marker) {
+                variants.push(CompactString::from(cleaned));
+            }
+        }
         // Advance past the next '/' separator to get the next shorter suffix.
         if let Some(pos) = suffix.find('/') {
             offset += pos + 1;
@@ -992,7 +1063,36 @@ pub fn match_process<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::{DETECTABLE_URL, parse_detectable_entries};
+    use super::{DETECTABLE_URL, apply_overrides, parse_detectable_entries, path_variants};
+
+    #[test]
+    fn overrides_replace_by_id_and_add_new_entries() {
+        let mut entries = parse_detectable_entries(
+            br#"[{"id":"1","name":"Old","executables":[{"name":"old"}]}]"#,
+        )
+        .unwrap();
+        let overrides = parse_detectable_entries(
+            br#"[{"id":"1","name":"New","executables":[{"name":"new"}]},{"id":"2","name":"Custom","executables":[{"name":"custom"}]}]"#,
+        )
+        .unwrap();
+
+        apply_overrides(&mut entries, overrides);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].name.as_str(), "New");
+        assert_eq!(entries[1].name.as_str(), "Custom");
+    }
+
+    #[test]
+    fn path_variants_strip_platform_identifiers() {
+        let variants = path_variants("/games/hl_linux");
+        assert!(variants.iter().any(|variant| variant.as_str() == "hl"));
+        let variants = path_variants("Factorio.exe");
+        assert!(
+            variants
+                .iter()
+                .any(|variant| variant.as_str() == "Factorio")
+        );
+    }
 
     #[test]
     fn detectable_url_uses_discord_v10_api() {

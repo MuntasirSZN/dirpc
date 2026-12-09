@@ -29,6 +29,8 @@ async-broadcast = "0.7"
 futures-channel = "0.3"
 futures-util = "0.3"
 bytes = "1"
+fasteetf = { version = "0.3", default-features = false, features = ["std"] }
+bumpalo = "3.20"
 serde = { version = "1", features = ["derive"] }
 jiff = "1.1"
 sysinfo = "0.40"
