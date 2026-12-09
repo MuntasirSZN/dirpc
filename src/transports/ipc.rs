@@ -87,16 +87,11 @@ impl<B: IoBufMut> Framer<B> for IpcFramer {
 
 /// Encode an IPC frame: 4-byte LE opcode + 4-byte LE length + payload bytes.
 pub fn encode(opcode: i32, data: &str) -> Vec<u8> {
-    let mut buf = Vec::with_capacity(8 + data.len());
-    IpcCodec
-        .encode(
-            IpcFrame {
-                opcode,
-                body: data.as_bytes().to_vec(),
-            },
-            &mut buf,
-        )
-        .expect("writing an IPC frame into a Vec cannot fail");
+    let bytes = data.as_bytes();
+    let mut buf = Vec::with_capacity(8 + bytes.len());
+    buf.extend_from_slice(&opcode.to_le_bytes());
+    buf.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+    buf.extend_from_slice(bytes);
     buf
 }
 
