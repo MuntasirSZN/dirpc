@@ -1,18 +1,61 @@
 use std::sync::Arc;
 
-use bytes::BytesMut;
+use bytes::{Bytes, BytesMut};
 use compact_str::CompactString;
-use sockudo_ws::WebSocketStream;
+use compio::buf::BufResult;
+use compio::dispatcher::Dispatcher;
+use compio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use compio::net::{TcpListener, TcpStream};
+use futures_channel::mpsc;
+use futures_util::StreamExt;
 use sockudo_ws::handshake::{build_response, generate_accept_key, parse_request};
 use sockudo_ws::protocol::Message;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use sockudo_ws::{
+    CompioCompressedSplitReader, CompioCompressedSplitWriter, CompioCompressedWebSocketStream,
+    CompioSplitReader, CompioSplitWriter, CompioWebSocketStream, Error as WsError,
+};
 use tracing::{debug, info, warn};
 
 use crate::server::{READY_PAYLOAD, SOCKET_QUEUE_CAPACITY, ServerState};
 use crate::types::RpcMessage;
 
 const MAX_WS_HANDSHAKE_BYTES: usize = 16 * 1024;
+const DEFLATE_RESPONSE: &str =
+    "permessage-deflate; server_no_context_takeover; client_no_context_takeover";
+
+/// Sockudo's split halves expose inherent `next`/`send` methods rather than
+/// `Stream`/`Sink`; these traits let one loop serve both stream variants.
+pub(crate) trait WsReader {
+    async fn next_msg(&mut self) -> Option<Result<Message, WsError>>;
+}
+
+pub(crate) trait WsWriter {
+    async fn send_msg(&mut self, msg: Message) -> Result<(), WsError>;
+}
+
+impl WsReader for CompioSplitReader<TcpStream> {
+    async fn next_msg(&mut self) -> Option<Result<Message, WsError>> {
+        self.next().await
+    }
+}
+
+impl WsReader for CompioCompressedSplitReader<TcpStream> {
+    async fn next_msg(&mut self) -> Option<Result<Message, WsError>> {
+        self.next().await
+    }
+}
+
+impl WsWriter for CompioSplitWriter<TcpStream> {
+    async fn send_msg(&mut self, msg: Message) -> Result<(), WsError> {
+        self.send(msg).await
+    }
+}
+
+impl WsWriter for CompioCompressedSplitWriter<TcpStream> {
+    async fn send_msg(&mut self, msg: Message) -> Result<(), WsError> {
+        self.send(msg).await
+    }
+}
 
 /// Return `true` when the `Origin` header is acceptable for WebSocket upgrades.
 ///
@@ -52,18 +95,6 @@ fn parse_query(buf: &[u8]) -> (Option<u32>, Option<&str>, &str) {
     (v, encoding, client_id)
 }
 
-/// Extract the `Origin` header value from a raw HTTP request.
-fn extract_origin(buf: &[u8]) -> &str {
-    let text = match std::str::from_utf8(buf) {
-        Ok(s) => s,
-        Err(_) => return "",
-    };
-    text.lines()
-        .find(|l| l.len() > 7 && l[..7].eq_ignore_ascii_case("origin:"))
-        .and_then(|l| l.split_once(':').map(|(_, v)| v.trim()))
-        .unwrap_or("")
-}
-
 fn http_error_response(status: &str, body: &str) -> String {
     format!(
         "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -72,17 +103,22 @@ fn http_error_response(status: &str, body: &str) -> String {
 }
 
 /// Try to bind an HTTP/WebSocket server on the first available port in 6463–6472.
-pub async fn start_ws_server(state: Arc<ServerState>) -> std::io::Result<()> {
+pub async fn start_ws_server(
+    state: Arc<ServerState>,
+    dispatcher: Arc<Dispatcher>,
+) -> std::io::Result<()> {
     for port in 6463u16..=6472 {
         let addr = format!("127.0.0.1:{port}");
         match TcpListener::bind(&addr).await {
             Ok(listener) => {
                 info!("WebSocket server listening on ws://{addr}");
-                loop {
-                    match listener.accept().await {
-                        Ok((stream, _)) => {
+                let mut incoming = listener.incoming();
+                while let Some(result) = incoming.next().await {
+                    match result {
+                        Ok(stream) => {
                             let state = Arc::clone(&state);
-                            tokio::spawn(async move {
+                            let dispatcher = dispatcher.clone();
+                            let _ = dispatcher.dispatch(move || async move {
                                 if let Err(e) = handle_connection(stream, state).await {
                                     debug!("WS connection error: {e}");
                                 }
@@ -101,130 +137,166 @@ pub async fn start_ws_server(state: Arc<ServerState>) -> std::io::Result<()> {
     ))
 }
 
-/// Read the HTTP upgrade request, validate query params / Origin, complete the
-/// WebSocket handshake, and return the upgraded stream plus the `client_id`.
-async fn do_handshake(mut stream: TcpStream) -> anyhow::Result<(TcpStream, CompactString)> {
+/// Complete the HTTP upgrade. `validate` enables Discord's query/Origin checks;
+/// the bridge skips them. Returns whether permessage-deflate was negotiated.
+pub(crate) async fn do_handshake(
+    mut stream: TcpStream,
+    validate: bool,
+) -> anyhow::Result<(TcpStream, CompactString, Option<Bytes>, bool)> {
     let mut buf = BytesMut::with_capacity(4096);
 
     loop {
-        let n = stream.read_buf(&mut buf).await?;
-        if n == 0 {
+        let BufResult(res, read_buf) = stream.append(buf).await;
+        buf = read_buf;
+        if res? == 0 {
             return Err(anyhow::anyhow!("Connection closed during handshake"));
         }
         if buf.len() > MAX_WS_HANDSHAKE_BYTES {
             stream
                 .write_all(
                     http_error_response("431 Request Header Fields Too Large", "request too large")
-                        .as_bytes(),
+                        .into_bytes(),
                 )
-                .await?;
+                .await
+                .0?;
             return Err(anyhow::anyhow!("WS: handshake too large"));
         }
 
-        let Some((req, _)) = parse_request(&buf)? else {
+        let Some((req, consumed)) = parse_request(&buf)? else {
             continue;
         };
 
-        // ── Validate query params ─────────────────────────────────────────────
         let (v, encoding, client_id) = parse_query(&buf);
+        let client_id = CompactString::from(client_id);
 
-        if v != Some(1) {
-            stream
-                .write_all(http_error_response("400 Bad Request", "v must be 1").as_bytes())
-                .await?;
-            return Err(anyhow::anyhow!("WS: v must be 1"));
+        if validate {
+            if v != Some(1) {
+                stream
+                    .write_all(http_error_response("400 Bad Request", "v must be 1").into_bytes())
+                    .await
+                    .0?;
+                return Err(anyhow::anyhow!("WS: v must be 1"));
+            }
+
+            if encoding != Some("json") {
+                stream
+                    .write_all(
+                        http_error_response("400 Bad Request", "encoding must be json")
+                            .into_bytes(),
+                    )
+                    .await
+                    .0?;
+                return Err(anyhow::anyhow!("WS: encoding must be json"));
+            }
+
+            if !validate_origin(req.origin.unwrap_or("")) {
+                stream
+                    .write_all(
+                        http_error_response("403 Forbidden", "origin not allowed").into_bytes(),
+                    )
+                    .await
+                    .0?;
+                return Err(anyhow::anyhow!("WS: origin not allowed"));
+            }
         }
 
-        if encoding != Some("json") {
-            stream
-                .write_all(
-                    http_error_response("400 Bad Request", "encoding must be json").as_bytes(),
-                )
-                .await?;
-            return Err(anyhow::anyhow!("WS: encoding must be json"));
-        }
-
-        // ── Validate Origin ───────────────────────────────────────────────────
-        let origin = extract_origin(&buf);
-        if !validate_origin(origin) {
-            stream
-                .write_all(http_error_response("403 Forbidden", "origin not allowed").as_bytes())
-                .await?;
-            return Err(anyhow::anyhow!("WS: origin not allowed"));
-        }
-
-        // ── Complete WebSocket upgrade ─────────────────────────────────────────
+        let compressed = req
+            .extensions
+            .is_some_and(|ext| ext.contains("permessage-deflate"));
         let accept_key = generate_accept_key(req.key);
-        let response = build_response(&accept_key, None, None);
-        stream.write_all(&response).await?;
+        let response = build_response(&accept_key, None, compressed.then_some(DEFLATE_RESPONSE));
+        stream.write_all(response).await.0?;
         stream.flush().await?;
 
-        return Ok((stream, CompactString::from(client_id)));
+        let leftover = if consumed < buf.len() {
+            Some(buf.split_off(consumed).freeze())
+        } else {
+            None
+        };
+        return Ok((stream, client_id, leftover, compressed));
     }
 }
 
-async fn handle_connection(stream: TcpStream, state: Arc<ServerState>) -> anyhow::Result<()> {
-    let (stream, client_id) = do_handshake(stream).await?;
-
-    let ws = WebSocketStream::server(stream, crate::get_ws_config());
-    let (mut reader, mut writer) = ws.split();
-
-    let socket_id = state.next_id();
-    debug!(
-        "WS connected: client_id={} socket_id={}",
-        client_id, socket_id
-    );
-
+/// Shared connection loop for both compressed and uncompressed streams.
+async fn serve_connection<R, W>(
+    mut reader: R,
+    mut writer: W,
+    state: Arc<ServerState>,
+    client_id: CompactString,
+    socket_id: u64,
+) -> anyhow::Result<()>
+where
+    R: WsReader,
+    W: WsWriter + 'static,
+{
     // Send DISPATCH/READY.
-    if writer.send(Message::text(READY_PAYLOAD)).await.is_err() {
+    if writer.send_msg(Message::text(READY_PAYLOAD)).await.is_err() {
         return Ok(());
     }
 
-    let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(SOCKET_QUEUE_CAPACITY);
+    let (tx, mut rx) = mpsc::channel::<String>(SOCKET_QUEUE_CAPACITY);
     state.register_socket(socket_id, tx).await;
 
-    loop {
-        tokio::select! {
-            // Server → client
-            outbound = rx.recv() => {
-                match outbound {
-                    Some(json) => {
-                        if writer.send(Message::text(&json)).await.is_err() {
-                            break;
-                        }
-                    }
-                    None => break,
-                }
+    // Outbound traffic is driven by its own task so the connection task never
+    // has to cancel a pending compio read to wait for a server-side message.
+    compio::runtime::spawn(async move {
+        while let Ok(json) = rx.recv().await {
+            if writer.send_msg(Message::text(&json)).await.is_err() {
+                break;
             }
-            // Client → server
-            inbound = reader.next() => {
-                match inbound {
-                    Some(Ok(Message::Text(text))) => {
-                        match serde_json::from_slice::<RpcMessage>(&text) {
-                            Ok(rpc_msg) => {
-                                if let Some(resp) =
-                                    state.handle_message(socket_id, &client_id, &rpc_msg).await
-                                {
-                                    state.send_to_socket(socket_id, resp).await;
-                                }
-                            }
-                            Err(e) => warn!("Bad WS JSON: {e}"),
-                        }
-                    }
-                    Some(Ok(Message::Close(_))) | None => break,
-                    Some(Ok(_)) => {}
-                    Some(Err(e)) => {
-                        debug!("WS recv error: {e}");
-                        break;
+        }
+    })
+    .detach();
+
+    loop {
+        match reader.next_msg().await {
+            Some(Ok(Message::Text(text))) => match serde_json::from_slice::<RpcMessage>(&text) {
+                Ok(rpc_msg) => {
+                    if let Some(resp) = state.handle_message(socket_id, &client_id, &rpc_msg).await
+                    {
+                        state.send_to_socket(socket_id, resp).await;
                     }
                 }
+                Err(e) => warn!("Bad WS JSON: {e}"),
+            },
+            Some(Ok(Message::Close(_))) | None => break,
+            Some(Ok(_)) => {}
+            Some(Err(e)) => {
+                debug!("WS recv error: {e}");
+                break;
             }
         }
     }
 
     state.unregister_socket(socket_id).await;
-    debug!("WS disconnected: socket_id={}", socket_id);
     Ok(())
+}
+
+async fn handle_connection(stream: TcpStream, state: Arc<ServerState>) -> anyhow::Result<()> {
+    let (stream, client_id, leftover, compressed) = do_handshake(stream, true).await?;
+    let config = crate::get_ws_config();
+
+    let socket_id = state.next_id();
+    debug!(
+        "WS connected: client_id={} socket_id={} compressed={}",
+        client_id, socket_id, compressed
+    );
+
+    if compressed {
+        let deflate = config
+            .compression
+            .to_deflate_config()
+            .expect("compression is enabled in get_ws_config");
+        let ws = CompioCompressedWebSocketStream::server_with_leftover(
+            stream, config, deflate, leftover,
+        );
+        let (reader, writer) = ws.split();
+        serve_connection(reader, writer, state, client_id, socket_id).await
+    } else {
+        let ws = CompioWebSocketStream::server_with_leftover(stream, config, leftover);
+        let (reader, writer) = ws.split();
+        serve_connection(reader, writer, state, client_id, socket_id).await
+    }
 }
 
 #[cfg(test)]

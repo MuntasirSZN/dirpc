@@ -59,7 +59,6 @@ pub fn sample_entries() -> Vec<DetectableEntry> {
 }
 
 pub fn get_ws_config() -> sockudo_ws::Config {
-    let deflate = sockudo_ws::deflate::DeflateConfig::low_memory();
     let defaults = sockudo_ws::Config::default();
     sockudo_ws::Config::builder()
         .max_message_size(defaults.max_message_size)
@@ -70,7 +69,5 @@ pub fn get_ws_config() -> sockudo_ws::Config {
         .max_backpressure(defaults.max_backpressure)
         .auto_ping(defaults.auto_ping)
         .ping_interval(defaults.ping_interval)
-        .deflate_config(deflate)
-        .http3_enable_0rtt(true)
         .build()
 }

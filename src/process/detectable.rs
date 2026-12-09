@@ -1,5 +1,6 @@
 use crate::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 use std::{collections::BTreeSet, fmt::Write as _};
 
@@ -91,15 +92,32 @@ fn cache_etag_path() -> PathBuf {
 }
 
 async fn read_etag() -> Option<String> {
-    tokio::fs::read_to_string(cache_etag_path()).await.ok()
+    let bytes = compio::fs::read(cache_etag_path()).await.ok()?;
+    String::from_utf8(bytes).ok()
 }
 
 async fn save_etag(etag: &str) {
-    let _ = tokio::fs::create_dir_all(cache_dir()).await;
-    let _ = tokio::fs::write(cache_etag_path(), etag).await;
+    let _ = compio::fs::create_dir_all(cache_dir()).await;
+    let _ = compio::fs::write(cache_etag_path(), etag.as_bytes().to_vec()).await;
 }
 
 // ─── Network fetch ───────────────────────────────────────────────────────────
+
+/// Build a TLS config that validates against the OS trust store.
+///
+/// Passing an explicit `CryptoProvider` and verifier avoids relying on rustls'
+/// process-wide default, which is ambiguous when several crates enable it.
+fn platform_tls_config() -> anyhow::Result<Arc<compio::rustls::ClientConfig>> {
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let verifier = Arc::new(rustls_platform_verifier::Verifier::new(provider.clone())?);
+    let mut config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()?
+        .dangerous()
+        .with_custom_certificate_verifier(verifier)
+        .with_no_client_auth();
+    config.alpn_protocols = vec![b"h2".into(), b"http/1.1".into()];
+    Ok(Arc::new(config))
+}
 
 /// Fetch the detectable list from Discord's API, honouring a stored ETag.
 ///
@@ -108,26 +126,32 @@ async fn save_etag(etag: &str) {
 async fn fetch_detectable(
     etag: Option<&str>,
 ) -> anyhow::Result<Option<(Vec<DetectableEntry>, Option<String>)>> {
-    let mut req = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .user_agent(concat!(clap::crate_name!(), "/", clap::crate_version!()))
-        .build()?
-        .get(DETECTABLE_URL);
+    let client = cyper::ClientBuilder::new()
+        .use_rustls(platform_tls_config()?)
+        // Discord serves the detectable list with `Content-Encoding: br` over
+        // HTTP/2; let cyper advertise and transparently decode both.
+        .brotli(true)
+        .gzip(true)
+        .build()?;
+    let mut req = client.get(DETECTABLE_URL)?.header(
+        "User-Agent",
+        concat!(clap::crate_name!(), "/", clap::crate_version!()),
+    )?;
 
     if let Some(tag) = etag {
-        req = req.header(reqwest::header::IF_NONE_MATCH, tag);
+        req = req.header("If-None-Match", tag)?;
     }
 
-    let resp = req.send().await?;
+    let resp = compio::time::timeout(Duration::from_secs(30), req.send()).await??;
     let status = resp.status();
 
-    if status == reqwest::StatusCode::NOT_MODIFIED {
+    if status.as_u16() == 304 {
         return Ok(None);
     }
 
     let new_etag = resp
         .headers()
-        .get(reqwest::header::ETAG)
+        .get("etag")
         .and_then(|v| v.to_str().ok())
         .map(str::to_owned);
 
@@ -383,7 +407,7 @@ impl DetectableDb {
         db_path: &std::path::Path,
         entries: &[DetectableEntry],
     ) -> anyhow::Result<Self> {
-        let _ = tokio::fs::create_dir_all(cache_dir()).await;
+        let _ = compio::fs::create_dir_all(cache_dir()).await;
         Self::rebuild_with_fst(db_path, &cache_fst_path(), entries).await
     }
 
@@ -401,9 +425,9 @@ impl DetectableDb {
         entries: &[DetectableEntry],
     ) -> anyhow::Result<Self> {
         if let Some(parent) = db_path.parent() {
-            let _ = tokio::fs::create_dir_all(parent).await;
+            let _ = compio::fs::create_dir_all(parent).await;
         }
-        let _ = tokio::fs::remove_file(db_path).await;
+        let _ = compio::fs::remove_file(db_path).await;
 
         let db = Database::create(db_path)?;
         let mut this = Self {

@@ -1,7 +1,14 @@
+use std::io::{self, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use compio::buf::{IoBuf, IoBufMut, Slice};
+use compio::dispatcher::Dispatcher;
+use compio::io::framed::Framed;
+use compio::io::framed::codec::{Decoder, Encoder};
+use compio::io::framed::frame::{Frame, Framer};
+use futures_channel::mpsc;
+use futures_util::{Sink, SinkExt, Stream, StreamExt};
 use tracing::{debug, error, info, warn};
 
 use crate::server::{READY_PAYLOAD, SOCKET_QUEUE_CAPACITY, ServerState};
@@ -9,14 +16,87 @@ use crate::types::{Handshake, IpcOpcode};
 
 const IPC_PROBE_TIMEOUT_MS: u64 = 60;
 
+/// An IPC frame: opcode plus raw payload bytes.
+struct IpcFrame {
+    opcode: i32,
+    body: Vec<u8>,
+}
+
+/// Framing codec for Discord's `opcode:u32 LE | length:u32 LE | payload` wire format.
+struct IpcCodec;
+
+impl<B: IoBufMut> Encoder<IpcFrame, B> for IpcCodec {
+    type Error = io::Error;
+
+    fn encode(&mut self, item: IpcFrame, buf: &mut B) -> io::Result<()> {
+        let mut writer = buf.as_writer();
+        writer.write_all(&item.opcode.to_le_bytes())?;
+        writer.write_all(&(item.body.len() as u32).to_le_bytes())?;
+        writer.write_all(&item.body)
+    }
+}
+
+impl<B: IoBuf> Decoder<IpcFrame, B> for IpcCodec {
+    type Error = io::Error;
+
+    fn decode(&mut self, buf: &Slice<B>) -> io::Result<IpcFrame> {
+        let bytes = buf.as_ref();
+        if bytes.len() < 8 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "short IPC header",
+            ));
+        }
+        let opcode = i32::from_le_bytes(bytes[0..4].try_into().unwrap());
+        let length = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
+        if bytes.len() < 8 + length {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "truncated IPC frame",
+            ));
+        }
+        Ok(IpcFrame {
+            opcode,
+            body: bytes[8..8 + length].to_vec(),
+        })
+    }
+}
+
+/// Frame extractor: the 8-byte opcode+length header is part of the frame, so
+/// the decoder sees the whole frame and the wire format stays byte-for-byte
+/// compatible with Discord's IPC protocol.
+struct IpcFramer;
+
+impl<B: IoBufMut> Framer<B> for IpcFramer {
+    fn enclose(&mut self, _buf: &mut B) {
+        // The codec already wrote the complete frame, including its header.
+    }
+
+    fn extract(&mut self, buf: &Slice<B>) -> io::Result<Option<Frame>> {
+        let bytes = buf.as_init();
+        if bytes.len() < 8 {
+            return Ok(None);
+        }
+        let length = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
+        if bytes.len() < 8 + length {
+            return Ok(None);
+        }
+        Ok(Some(Frame::new(0, 8 + length, 0)))
+    }
+}
+
 /// Encode an IPC frame: 4-byte LE opcode + 4-byte LE length + payload bytes.
 pub fn encode(opcode: i32, data: &str) -> Vec<u8> {
-    let bytes = data.as_bytes();
-    let len = bytes.len() as i32;
-    let mut buf = Vec::with_capacity(8 + bytes.len());
-    buf.extend_from_slice(&opcode.to_le_bytes());
-    buf.extend_from_slice(&len.to_le_bytes());
-    buf.extend_from_slice(bytes);
+    let mut buf = Vec::with_capacity(8 + data.len());
+    IpcCodec
+        .encode(
+            IpcFrame {
+                opcode,
+                body: data.as_bytes().to_vec(),
+            },
+            &mut buf,
+        )
+        .expect("writing an IPC frame into a Vec cannot fail");
     buf
 }
 
@@ -34,18 +114,6 @@ pub fn decode(data: &[u8]) -> Option<(i32, String)> {
         .ok()?
         .to_string();
     Some((opcode, body))
-}
-
-/// Read one IPC frame asynchronously from `reader`.
-async fn read_frame<R: AsyncReadExt + Unpin>(reader: &mut R) -> std::io::Result<(i32, Vec<u8>)> {
-    let mut header = [0u8; 8];
-    reader.read_exact(&mut header).await?;
-    let opcode = i32::from_le_bytes(header[0..4].try_into().unwrap());
-    let length = usize::try_from(u32::from_le_bytes(header[4..8].try_into().unwrap()))
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-    let mut body = vec![0u8; length];
-    reader.read_exact(&mut body).await?;
-    Ok((opcode, body))
 }
 
 /// Build the IPC path for `discord-ipc-{n}`.
@@ -79,29 +147,30 @@ pub fn ipc_path(n: u8) -> PathBuf {
 
 /// Drive a fully-connected IPC client: perform the Discord RPC handshake, then
 /// run the read/write loop until the connection closes.
-///
-/// Generic over the reader/writer halves so the same code path handles both
-/// Unix domain sockets and Windows named pipes.
-async fn handle_ipc_io<R, W>(mut reader: R, mut writer: W, state: Arc<ServerState>)
+async fn handle_ipc_io<R, W>(mut frames_in: R, mut frames_out: W, state: Arc<ServerState>)
 where
-    R: AsyncReadExt + Unpin,
-    W: AsyncWriteExt + Unpin,
+    R: Stream<Item = io::Result<IpcFrame>> + Unpin,
+    W: Sink<IpcFrame, Error = io::Error> + Unpin + 'static,
 {
     // ── Step 1: expect HANDSHAKE ───────────────────────────────────────────
-    let (opcode, body) = match read_frame(&mut reader).await {
-        Ok(f) => f,
-        Err(e) => {
+    let frame = match frames_in.next().await {
+        Some(Ok(frame)) => frame,
+        Some(Err(e)) => {
             debug!("IPC read error during handshake: {}", e);
+            return;
+        }
+        None => {
+            debug!("IPC connection closed during handshake");
             return;
         }
     };
 
-    if IpcOpcode::from_i32(opcode) != Some(IpcOpcode::Handshake) {
-        warn!("Expected HANDSHAKE opcode, got {}", opcode);
+    if IpcOpcode::from_i32(frame.opcode) != Some(IpcOpcode::Handshake) {
+        warn!("Expected HANDSHAKE opcode, got {}", frame.opcode);
         return;
     }
 
-    let handshake: Handshake = match serde_json::from_slice(&body) {
+    let handshake: Handshake = match serde_json::from_slice(&frame.body) {
         Ok(h) => h,
         Err(e) => {
             warn!("Invalid handshake JSON: {}", e);
@@ -122,62 +191,80 @@ where
     );
 
     // ── Step 2: send DISPATCH/READY ────────────────────────────────────────
-    let ready = encode(IpcOpcode::Frame as i32, READY_PAYLOAD);
-    if let Err(e) = writer.write_all(&ready).await {
+    if let Err(e) = frames_out
+        .send(IpcFrame {
+            opcode: IpcOpcode::Frame as i32,
+            body: READY_PAYLOAD.as_bytes().to_vec(),
+        })
+        .await
+    {
         warn!("Failed to send READY: {}", e);
         return;
     }
 
     // ── Step 3: register + main loop ───────────────────────────────────────
-    let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(SOCKET_QUEUE_CAPACITY);
+    let (tx, mut rx) = mpsc::channel::<String>(SOCKET_QUEUE_CAPACITY);
+    let (pong_tx, mut pong_rx) = mpsc::unbounded::<()>();
     state.register_socket(socket_id, tx).await;
 
-    loop {
-        tokio::select! {
-            // Outbound: flush any pending server → client messages.
-            msg = rx.recv() => {
-                match msg {
-                    Some(json) => {
-                        let frame = encode(IpcOpcode::Frame as i32, &json);
-                        if let Err(e) = writer.write_all(&frame).await {
-                            debug!("IPC write error: {}", e);
-                            break;
+    // One owner for the sink: server frames and PONGs can never interleave.
+    compio::runtime::spawn(async move {
+        loop {
+            futures_util::select! {
+                msg = rx.recv() => {
+                    match msg {
+                        Ok(json) => {
+                            let frame = IpcFrame {
+                                opcode: IpcOpcode::Frame as i32,
+                                body: json.into_bytes(),
+                            };
+                            if frames_out.send(frame).await.is_err() {
+                                break;
+                            }
                         }
+                        Err(_) => break,
                     }
-                    None => break,
                 }
-            }
-            // Inbound: read next frame from client.
-            result = read_frame(&mut reader) => {
-                match result {
-                    Ok((op, body)) => {
-                        match IpcOpcode::from_i32(op) {
-                            Some(IpcOpcode::Ping) => {
-                                let pong = encode(IpcOpcode::Pong as i32, "");
-                                let _ = writer.write_all(&pong).await;
-                            }
-                            Some(IpcOpcode::Frame) => {
-                                match serde_json::from_slice::<crate::types::RpcMessage>(&body) {
-                                    Ok(msg) => {
-                                        if let Some(resp) =
-                                            state.handle_message(socket_id, &client_id, &msg).await
-                                        {
-                                            state.send_to_socket(socket_id, resp).await;
-                                        }
-                                    }
-                                    Err(e) => warn!("Bad IPC JSON: {}", e),
-                                }
-                            }
-                            Some(IpcOpcode::Close) | None => break,
-                            _ => {}
-                        }
-                    }
-                    Err(e) => {
-                        debug!("IPC read error: {}", e);
+                _ = pong_rx.recv() => {
+                    let frame = IpcFrame {
+                        opcode: IpcOpcode::Pong as i32,
+                        body: Vec::new(),
+                    };
+                    if frames_out.send(frame).await.is_err() {
                         break;
                     }
                 }
             }
+        }
+    })
+    .detach();
+
+    loop {
+        match frames_in.next().await {
+            Some(Ok(frame)) => match IpcOpcode::from_i32(frame.opcode) {
+                Some(IpcOpcode::Ping) => {
+                    let _ = pong_tx.unbounded_send(());
+                }
+                Some(IpcOpcode::Frame) => {
+                    match serde_json::from_slice::<crate::types::RpcMessage>(&frame.body) {
+                        Ok(msg) => {
+                            if let Some(resp) =
+                                state.handle_message(socket_id, &client_id, &msg).await
+                            {
+                                state.send_to_socket(socket_id, resp).await;
+                            }
+                        }
+                        Err(e) => warn!("Bad IPC JSON: {}", e),
+                    }
+                }
+                Some(IpcOpcode::Close) | None => break,
+                _ => {}
+            },
+            Some(Err(e)) => {
+                debug!("IPC read error: {}", e);
+                break;
+            }
+            None => break,
         }
     }
 
@@ -187,7 +274,10 @@ where
 
 /// Start the IPC transport using Unix domain sockets.
 #[cfg(unix)]
-pub async fn start_ipc_server(state: Arc<ServerState>) -> std::io::Result<()> {
+pub async fn start_ipc_server(
+    state: Arc<ServerState>,
+    dispatcher: Arc<Dispatcher>,
+) -> std::io::Result<()> {
     let (listener, path) = find_available_socket().await.ok_or_else(|| {
         std::io::Error::new(
             std::io::ErrorKind::AddrInUse,
@@ -197,20 +287,22 @@ pub async fn start_ipc_server(state: Arc<ServerState>) -> std::io::Result<()> {
 
     info!("IPC server listening on {:?}", path);
 
-    loop {
-        match listener.accept().await {
-            Ok((stream, _)) => {
+    let mut incoming = listener.incoming();
+    while let Some(result) = incoming.next().await {
+        match result {
+            Ok(stream) => {
                 let state_clone = state.clone();
-                tokio::spawn(async move {
-                    let (reader, writer) = tokio::io::split(stream);
-                    handle_ipc_io(reader, writer, state_clone).await;
+                let dispatcher = dispatcher.clone();
+                let _ = dispatcher.dispatch(move || async move {
+                    let framed = Framed::new(IpcCodec, IpcFramer).with_duplex(stream);
+                    let (frames_out, frames_in) = framed.split();
+                    handle_ipc_io(frames_in, frames_out, state_clone).await;
                 });
             }
-            Err(e) => {
-                error!("IPC accept error: {}", e);
-            }
+            Err(e) => error!("IPC accept error: {}", e),
         }
     }
+    Ok(())
 }
 
 /// Find the first socket path (0-9) where no one is already listening.
@@ -218,33 +310,31 @@ pub async fn start_ipc_server(state: Arc<ServerState>) -> std::io::Result<()> {
 /// Tests a path by attempting a connection; if that fails the path is free.
 /// Cleans up a stale socket file before binding.
 #[cfg(unix)]
-pub async fn find_available_socket() -> Option<(tokio::net::UnixListener, PathBuf)> {
-    use tokio::net::UnixStream;
+pub async fn find_available_socket() -> Option<(compio::net::UnixListener, PathBuf)> {
+    use compio::net::UnixStream;
+    use std::time::Duration;
 
     for n in 0u8..10 {
         let path = ipc_path(n);
 
         // Probe: if we can connect, someone is already there.
-        match tokio::time::timeout(
-            std::time::Duration::from_millis(IPC_PROBE_TIMEOUT_MS),
+        if compio::time::timeout(
+            Duration::from_millis(IPC_PROBE_TIMEOUT_MS),
             UnixStream::connect(&path),
         )
         .await
+        .is_ok_and(|r| r.is_ok())
         {
-            Ok(Ok(_)) => {
-                debug!("IPC path {:?} already taken, skipping", path);
+            debug!("IPC path {:?} already taken, skipping", path);
+            continue;
+        }
+
+        let _ = compio::fs::remove_file(&path).await;
+        match compio::net::UnixListener::bind(&path).await {
+            Ok(listener) => return Some((listener, path)),
+            Err(e) => {
+                warn!("Could not bind {:?}: {}", path, e);
                 continue;
-            }
-            _ => {
-                // Not connectable – clean up stale file and try to bind.
-                let _ = tokio::fs::remove_file(&path).await;
-                match tokio::net::UnixListener::bind(&path) {
-                    Ok(listener) => return Some((listener, path)),
-                    Err(e) => {
-                        warn!("Could not bind {:?}: {}", path, e);
-                        continue;
-                    }
-                }
             }
         }
     }
@@ -253,10 +343,13 @@ pub async fn find_available_socket() -> Option<(tokio::net::UnixListener, PathBu
 
 /// Start the IPC transport using Windows named pipes.
 #[cfg(windows)]
-pub async fn start_ipc_server(state: Arc<ServerState>) -> std::io::Result<()> {
-    use tokio::net::windows::named_pipe::ServerOptions;
+pub async fn start_ipc_server(
+    state: Arc<ServerState>,
+    dispatcher: Arc<Dispatcher>,
+) -> std::io::Result<()> {
+    use compio::fs::named_pipe::ServerOptions;
 
-    let (mut server, pipe_name) = find_available_pipe().await.ok_or_else(|| {
+    let (mut server, pipe_name) = find_available_pipe().ok_or_else(|| {
         std::io::Error::new(
             std::io::ErrorKind::AddrInUse,
             "No available discord-ipc named pipe found (0-9 all taken)",
@@ -269,20 +362,16 @@ pub async fn start_ipc_server(state: Arc<ServerState>) -> std::io::Result<()> {
         // Wait for the next client to connect.
         server.connect().await?;
 
-        // Take the connected pipe instance and immediately create a new one
-        // for the next connection, so we can keep accepting.
+        // Make a new instance available before handing this one to a task.
         let connected = server;
-        server = ServerOptions::new().create(&pipe_name).map_err(|e| {
-            std::io::Error::new(
-                std::io::ErrorKind::Other,
-                format!("Failed to create next pipe instance: {e}"),
-            )
-        })?;
+        server = ServerOptions::new().create(&pipe_name)?;
 
         let state_clone = state.clone();
-        tokio::spawn(async move {
-            let (reader, writer) = tokio::io::split(connected);
-            handle_ipc_io(reader, writer, state_clone).await;
+        let dispatcher = dispatcher.clone();
+        let _ = dispatcher.dispatch(move || async move {
+            let framed = Framed::new(IpcCodec, IpcFramer).with_duplex(connected);
+            let (frames_out, frames_in) = framed.split();
+            handle_ipc_io(frames_in, frames_out, state_clone).await;
         });
     }
 }
@@ -290,9 +379,8 @@ pub async fn start_ipc_server(state: Arc<ServerState>) -> std::io::Result<()> {
 /// Try to create a `first_pipe_instance` named pipe for each path 0-9, returning
 /// the first one that succeeds (i.e. not already claimed by a running Discord client).
 #[cfg(windows)]
-async fn find_available_pipe() -> Option<(tokio::net::windows::named_pipe::NamedPipeServer, String)>
-{
-    use tokio::net::windows::named_pipe::ServerOptions;
+fn find_available_pipe() -> Option<(compio::fs::named_pipe::NamedPipeServer, String)> {
+    use compio::fs::named_pipe::ServerOptions;
 
     for n in 0u8..10 {
         let pipe_name = ipc_path(n).to_string_lossy().into_owned();
@@ -311,7 +399,10 @@ async fn find_available_pipe() -> Option<(tokio::net::windows::named_pipe::Named
 
 /// No-op IPC server for platforms other than Unix and Windows.
 #[cfg(not(any(unix, windows)))]
-pub async fn start_ipc_server(_state: Arc<ServerState>) -> std::io::Result<()> {
+pub async fn start_ipc_server(
+    _state: Arc<ServerState>,
+    _dispatcher: Arc<Dispatcher>,
+) -> std::io::Result<()> {
     warn!("IPC transport is not supported on this platform");
     std::future::pending::<()>().await;
     Ok(())

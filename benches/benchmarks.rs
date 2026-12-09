@@ -90,13 +90,10 @@ fn bench_match_process_miss(bencher: divan::Bencher) {
 
 // ─── DetectableDb (FST + redb fast path) ─────────────────────────────────────
 
-/// Spin up a one-shot Tokio runtime to call the async `rebuild` helper from
+/// Spin up a one-shot compio runtime to call the async `rebuild` helper from
 /// sync benchmark setup code.
 fn build_detectable_db(db_path: &std::path::Path) -> dirpc::process::detectable::DetectableDb {
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("build tokio runtime");
+    let rt = compio::runtime::Runtime::new().expect("build compio runtime");
     rt.block_on(dirpc::process::detectable::DetectableDb::rebuild(
         db_path,
         &sample_entries(),

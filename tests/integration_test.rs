@@ -88,7 +88,7 @@ fn test_ipc_opcode_roundtrip() {
     assert_eq!(IpcOpcode::from_i32(99), None);
 }
 
-#[tokio::test]
+#[compio::test]
 #[cfg(not(miri))]
 async fn test_connections_callback() {
     let (state, _rx) = ServerState::new();
@@ -112,7 +112,7 @@ async fn test_connections_callback() {
     assert_eq!(v["nonce"], "abc");
 }
 
-#[tokio::test]
+#[compio::test]
 #[cfg(not(miri))]
 async fn test_set_activity_null_clears_activity() {
     let (state, mut rx) = ServerState::new();
@@ -142,7 +142,7 @@ async fn test_set_activity_null_clears_activity() {
     assert_eq!(event.socket_id, 1);
 }
 
-#[tokio::test]
+#[compio::test]
 #[cfg(not(miri))]
 async fn test_set_activity_with_activity_broadcasts_event() {
     let (state, mut rx) = ServerState::new();
@@ -180,7 +180,7 @@ async fn test_set_activity_with_activity_broadcasts_event() {
     assert_eq!(event.pid, Some(999));
 }
 
-#[tokio::test]
+#[compio::test]
 #[cfg(not(miri))]
 async fn test_set_activity_buttons_are_processed() {
     let (state, mut rx) = ServerState::new();
@@ -215,7 +215,7 @@ async fn test_set_activity_buttons_are_processed() {
     assert_eq!(urls[0], "https://twitch.tv/test");
 }
 
-#[tokio::test]
+#[compio::test]
 #[cfg(not(miri))]
 async fn test_set_activity_instance_flag() {
     let (state, mut rx) = ServerState::new();
@@ -233,7 +233,7 @@ async fn test_set_activity_instance_flag() {
     assert_eq!(act["flags"], 1u64);
 }
 
-#[tokio::test]
+#[compio::test]
 #[cfg(not(miri))]
 async fn test_set_activity_no_instance_flag() {
     let (state, mut rx) = ServerState::new();
@@ -251,7 +251,7 @@ async fn test_set_activity_no_instance_flag() {
     assert_eq!(act["flags"], 0u64);
 }
 
-#[tokio::test]
+#[compio::test]
 #[cfg(not(miri))]
 async fn test_invite_browser_returns_none() {
     let (state, _rx) = ServerState::new();
@@ -267,7 +267,7 @@ async fn test_invite_browser_returns_none() {
     assert!(resp.is_none());
 }
 
-#[tokio::test]
+#[compio::test]
 #[cfg(not(miri))]
 async fn test_guild_template_browser_returns_none() {
     let (state, _rx) = ServerState::new();
@@ -281,7 +281,7 @@ async fn test_guild_template_browser_returns_none() {
     assert!(state.handle_message(1, "c", &msg).await.is_none());
 }
 
-#[tokio::test]
+#[compio::test]
 #[cfg(not(miri))]
 async fn test_deep_link_returns_none() {
     let (state, _rx) = ServerState::new();
@@ -295,7 +295,7 @@ async fn test_deep_link_returns_none() {
     assert!(state.handle_message(1, "c", &msg).await.is_none());
 }
 
-#[tokio::test]
+#[compio::test]
 #[cfg(not(miri))]
 async fn test_unknown_command_returns_none() {
     let (state, _rx) = ServerState::new();
@@ -309,13 +309,13 @@ async fn test_unknown_command_returns_none() {
     assert!(state.handle_message(1, "c", &msg).await.is_none());
 }
 
-#[tokio::test]
+#[compio::test]
 #[cfg(not(miri))]
 async fn test_socket_registration_and_unregistration() {
     let (state, mut rx) = ServerState::new();
     let state = Arc::new(state);
 
-    let (tx, mut client_rx) = tokio::sync::mpsc::channel::<String>(4);
+    let (tx, mut client_rx) = futures_channel::mpsc::channel::<String>(4);
     state.register_socket(99, tx).await;
 
     state.send_to_socket(99, "hello".to_string()).await;
@@ -332,7 +332,7 @@ async fn test_socket_registration_and_unregistration() {
     assert!(client_rx.try_recv().is_err());
 }
 
-#[tokio::test]
+#[compio::test]
 #[cfg(not(miri))]
 async fn test_socket_id_increments() {
     let (state, _rx) = ServerState::new();
@@ -367,32 +367,32 @@ fn test_invalid_origins() {
     assert!(!validate_origin("https://discord.com.evil.com"));
 }
 
-#[tokio::test]
+#[compio::test]
 #[cfg(not(miri))]
 async fn test_bridge_state_new() {
     let bridge = dirpc::bridge::BridgeState::new();
     assert!(bridge.last_msgs.is_empty());
 }
 
-#[tokio::test]
+#[compio::test]
 #[cfg(not(miri))]
 async fn test_bridge_broadcasts_activity() {
     use dirpc::bridge::BridgeState;
 
     let bridge = Arc::new(BridgeState::new());
-    let mut sub = bridge.tx.subscribe();
+    let mut sub = bridge.tx.new_receiver();
 
     // Simulate sending an activity payload.
     bridge
         .tx
-        .send(Arc::<str>::from(r#"{"application_id":"123"}"#))
+        .try_broadcast(Arc::<str>::from(r#"{"application_id":"123"}"#))
         .unwrap();
 
     let received = sub.recv().await.unwrap();
     assert_eq!(&*received, r#"{"application_id":"123"}"#);
 }
 
-#[tokio::test]
+#[compio::test]
 #[cfg(not(miri))]
 async fn test_bridge_last_msgs_updated() {
     use dirpc::bridge::BridgeState;
@@ -561,7 +561,7 @@ fn test_maybe_to_ms_keeps_milliseconds() {
     assert_eq!(result, ts_ms);
 }
 
-#[tokio::test]
+#[compio::test]
 #[cfg(not(miri))]
 async fn test_set_activity_timestamp_conversion() {
     let (state, mut rx) = ServerState::new();
@@ -614,7 +614,7 @@ fn temp_redb_path(label: &str) -> std::path::PathBuf {
     ))
 }
 
-#[tokio::test]
+#[compio::test]
 #[cfg(not(miri))]
 async fn test_detectable_db_empty_rebuild_is_empty() {
     use dirpc::process::detectable::DetectableDb;
@@ -625,7 +625,7 @@ async fn test_detectable_db_empty_rebuild_is_empty() {
     let _ = std::fs::remove_file(&path);
 }
 
-#[tokio::test]
+#[compio::test]
 #[cfg(not(miri))]
 async fn test_detectable_db_rebuild_has_correct_fst_len() {
     use dirpc::process::detectable::DetectableDb;
@@ -638,7 +638,7 @@ async fn test_detectable_db_rebuild_has_correct_fst_len() {
     let _ = std::fs::remove_file(&path);
 }
 
-#[tokio::test]
+#[compio::test]
 #[cfg(not(miri))]
 async fn test_detectable_db_match_process_hit() {
     use dirpc::process::detectable::DetectableDb;
@@ -654,7 +654,7 @@ async fn test_detectable_db_match_process_hit() {
     let _ = std::fs::remove_file(&path);
 }
 
-#[tokio::test]
+#[compio::test]
 #[cfg(not(miri))]
 async fn test_detectable_db_match_process_miss() {
     use dirpc::process::detectable::DetectableDb;
@@ -666,7 +666,7 @@ async fn test_detectable_db_match_process_miss() {
     let _ = std::fs::remove_file(&path);
 }
 
-#[tokio::test]
+#[compio::test]
 #[cfg(not(miri))]
 async fn test_detectable_db_match_windows_path() {
     use dirpc::process::detectable::DetectableDb;
@@ -681,7 +681,7 @@ async fn test_detectable_db_match_windows_path() {
     let _ = std::fs::remove_file(&path);
 }
 
-#[tokio::test]
+#[compio::test]
 #[cfg(not(miri))]
 async fn test_detectable_db_match_cs2() {
     use dirpc::process::detectable::DetectableDb;
@@ -696,7 +696,7 @@ async fn test_detectable_db_match_cs2() {
     let _ = std::fs::remove_file(&path);
 }
 
-#[tokio::test]
+#[compio::test]
 #[cfg(not(miri))]
 async fn test_detectable_db_open_existing() {
     use dirpc::process::detectable::DetectableDb;
@@ -715,7 +715,7 @@ async fn test_detectable_db_open_existing() {
     let _ = std::fs::remove_file(&path);
 }
 
-#[tokio::test]
+#[compio::test]
 #[cfg(not(miri))]
 async fn test_detectable_db_match_exact_filename_prefix() {
     use dirpc::process::detectable::{DetectableDb, DetectableEntry, Executable};
@@ -740,7 +740,7 @@ async fn test_detectable_db_match_exact_filename_prefix() {
     let _ = std::fs::remove_file(&path);
 }
 
-#[tokio::test]
+#[compio::test]
 #[cfg(not(miri))]
 async fn test_detectable_db_match_required_args() {
     use dirpc::process::detectable::{DetectableDb, DetectableEntry, Executable};
@@ -766,7 +766,7 @@ async fn test_detectable_db_match_required_args() {
     let _ = std::fs::remove_file(&path);
 }
 
-#[tokio::test]
+#[compio::test]
 #[cfg(not(miri))]
 async fn test_detectable_db_rebuild_is_idempotent() {
     use dirpc::process::detectable::DetectableDb;
@@ -786,7 +786,7 @@ async fn test_detectable_db_rebuild_is_idempotent() {
     let _ = std::fs::remove_file(&path);
 }
 
-#[tokio::test]
+#[compio::test]
 #[cfg(not(miri))]
 async fn test_detectable_db_writes_fst_file_and_reuses_it() {
     use dirpc::process::detectable::DetectableDb;
@@ -826,7 +826,7 @@ async fn test_detectable_db_writes_fst_file_and_reuses_it() {
     let _ = std::fs::remove_file(&fst_path);
 }
 
-#[tokio::test]
+#[compio::test]
 #[cfg(not(miri))]
 async fn test_detectable_db_open_rebuilds_stale_fst_atomically() {
     use dirpc::process::detectable::DetectableDb;
@@ -858,7 +858,7 @@ async fn test_detectable_db_open_rebuilds_stale_fst_atomically() {
     let _ = std::fs::remove_file(&fst_path);
 }
 
-#[tokio::test]
+#[compio::test]
 #[cfg(not(miri))]
 async fn test_detectable_db_open_with_missing_fst_succeeds() {
     use dirpc::process::detectable::DetectableDb;

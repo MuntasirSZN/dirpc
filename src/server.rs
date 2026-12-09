@@ -4,8 +4,9 @@ use std::sync::Arc;
 use crate::Atomic;
 use std::sync::atomic::Ordering;
 
+use async_broadcast::broadcast;
+use futures_channel::mpsc;
 use serde_json::{Value, json};
-use tokio::sync::{broadcast, mpsc};
 use tracing::{debug, warn};
 
 use crate::types::{ActivityEvent, RpcMessage};
@@ -17,7 +18,7 @@ pub const SOCKET_QUEUE_CAPACITY: usize = 128;
 /// Shared server state threaded through all transport handlers.
 pub struct ServerState {
     pub next_socket_id: Atomic,
-    pub activity_tx: broadcast::Sender<ActivityEvent>,
+    pub activity_tx: async_broadcast::Sender<ActivityEvent>,
     /// Read-heavy concurrent map: socket_id → per-socket response sender.
     ///
     /// Uses `papaya` (epoch-based, optimised for reads) because every inbound
@@ -27,8 +28,9 @@ pub struct ServerState {
 
 impl ServerState {
     /// Create a new `ServerState` and return the initial activity broadcast receiver.
-    pub fn new() -> (Arc<Self>, broadcast::Receiver<ActivityEvent>) {
-        let (activity_tx, activity_rx) = broadcast::channel(64);
+    pub fn new() -> (Arc<Self>, async_broadcast::Receiver<ActivityEvent>) {
+        let (mut activity_tx, activity_rx) = broadcast(64);
+        activity_tx.set_overflow(true);
         let state = Arc::new(Self {
             next_socket_id: Atomic::new(1),
             activity_tx,
@@ -57,7 +59,7 @@ impl ServerState {
     /// Remove a socket and emit a null-activity cleanup event.
     pub async fn unregister_socket(&self, socket_id: u64) {
         self.sockets.pin().remove(&socket_id);
-        let _ = self.activity_tx.send(ActivityEvent {
+        let _ = self.activity_tx.try_broadcast(ActivityEvent {
             activity: None,
             pid: None,
             socket_id,
@@ -67,23 +69,22 @@ impl ServerState {
     /// Forward a text frame to a specific socket.
     pub async fn send_to_socket(&self, socket_id: u64, msg: String) {
         if let Some(tx) = self.sockets.pin().get(&socket_id)
-            && let Err(err) = tx.try_send(msg)
+            && let Err(err) = tx.clone().try_send(msg)
         {
-            match err {
-                tokio::sync::mpsc::error::TrySendError::Full(payload) => {
-                    debug!(
-                        "Dropping outbound message for slow socket_id={} ({} bytes in queued frame)",
-                        socket_id,
-                        payload.len()
-                    );
-                }
-                tokio::sync::mpsc::error::TrySendError::Closed(payload) => {
-                    debug!(
-                        "Dropping outbound message for closed socket_id={} ({} bytes frame)",
-                        socket_id,
-                        payload.len()
-                    );
-                }
+            let full = err.is_full();
+            let payload = err.into_inner();
+            if full {
+                debug!(
+                    "Dropping outbound message for slow socket_id={} ({} bytes in queued frame)",
+                    socket_id,
+                    payload.len()
+                );
+            } else {
+                debug!(
+                    "Dropping outbound message for closed socket_id={} ({} bytes frame)",
+                    socket_id,
+                    payload.len()
+                );
             }
         }
     }
@@ -105,7 +106,7 @@ impl ServerState {
 
                 match activity {
                     None | Some(Value::Null) => {
-                        let _ = self.activity_tx.send(ActivityEvent {
+                        let _ = self.activity_tx.try_broadcast(ActivityEvent {
                             activity: None,
                             pid,
                             socket_id,
@@ -173,7 +174,7 @@ impl ServerState {
                             full.insert("buttons".to_string(), Value::Array(labels.clone()));
                         }
 
-                        let _ = self.activity_tx.send(ActivityEvent {
+                        let _ = self.activity_tx.try_broadcast(ActivityEvent {
                             activity: Some(Value::Object(full)),
                             pid,
                             socket_id,
@@ -229,7 +230,7 @@ impl ServerState {
 
 impl Default for ServerState {
     fn default() -> Self {
-        let (activity_tx, _) = broadcast::channel(64);
+        let (activity_tx, _) = broadcast(64);
         Self {
             next_socket_id: Atomic::new(1),
             activity_tx,

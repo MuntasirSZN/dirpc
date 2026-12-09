@@ -5,40 +5,47 @@ edition = "2024"
 license = "GPL-3.0-or-later"
 
 [dependencies]
-tokio = { version = "1.54", features = [
-  "rt",
-  "rt-multi-thread",
+compio = { version = "0.19", features = [
   "macros",
   "net",
-  "sync",
-  "time",
   "fs",
-  "io-util",
-  "parking_lot",
+  "io",
+  "time",
+  "bytes",
+  "dispatcher",
+  "rustls",
 ] }
 sockudo-ws = { version = "3.2", default-features = false, features = [
   "simd",
   "avx2",
   "avx512",
   "neon",
-  "tokio-runtime",
+  "compio-runtime",
   "permessage-deflate",
-  "rustls-platform-verifier",
   "aws_lc_rs",
   "fastrand",
-  "http2",
-  "http3",
 ] }
+async-broadcast = "0.7"
+futures-channel = "0.3"
+futures-util = "0.3"
 bytes = "1"
 serde = { version = "1", features = ["derive"] }
 jiff = "1.1"
 sysinfo = "0.40"
-reqwest = { version = "0.13", features = [
+cyper = { version = "0.9", default-features = false, features = [
   "rustls",
   "socks",
-  "json",
   "hickory-dns",
+  "http2",
+  "gzip",
+  "brotli",
 ] }
+rustls = { version = "0.23", default-features = false, features = [
+  "aws-lc-rs",
+  "std",
+  "tls12",
+] }
+rustls-platform-verifier = "0.7"
 clap = { version = "4", features = ["derive", "env", "cargo", "wrap_help"] }
 clap-verbosity-flag = { version = "3", default-features = false, features = [
   "tracing",
@@ -49,6 +56,7 @@ tracing-subscriber = { version = "0.3", features = [
   "fmt",
   "parking_lot",
 ] }
+tracing-appender = "0.2"
 anyhow = { version = "1", features = ["backtrace"] }
 serde_json = { package = "jzon-rs-compat", version = "0.3", features = ["simd", "fast-float"] }
 redb = "5"
@@ -91,7 +99,6 @@ rkyv = { version = "0.8", features = ["little_endian"] }
 rkyv = { version = "0.8", features = ["big_endian"] }
 
 [dev-dependencies]
-tokio-test = "0.4"
 divan = { version = "6", package = "codspeed-divan-compat" }
 
 [[bench]]

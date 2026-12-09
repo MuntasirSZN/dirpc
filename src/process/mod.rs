@@ -15,7 +15,7 @@ use detectable::{DetectableDb, cache_db_path, load_detectable_entries};
 #[derive(Debug, Clone)]
 pub struct ProcessInfo {
     pub pid: u32,
-    /// Path to the executable (argv[0]).
+    /// Path to the executable (`argv[0]`).
     pub path: CompactString,
     /// Additional command-line arguments (argv[1..]).
     pub args: SmallVec<[CompactString; 8]>,
@@ -35,7 +35,7 @@ pub async fn get_process_list() -> Vec<ProcessInfo> {
 async fn get_process_list_with_system(
     mut sys: sysinfo::System,
 ) -> Option<(sysinfo::System, Vec<ProcessInfo>)> {
-    match tokio::task::spawn_blocking(|| {
+    match compio::runtime::spawn_blocking(|| {
         use sysinfo::ProcessesToUpdate;
         sys.refresh_processes(ProcessesToUpdate::All, false);
 
@@ -124,8 +124,13 @@ pub async fn start_process_scanner(state: Arc<ServerState>) {
         return;
     };
 
+    // compio's interval handles the 5s cadence (and drift) for us; the first
+    // tick is immediate, so consume it to match the previous sleep-first loop.
+    let mut scan_ticks = compio::time::interval(std::time::Duration::from_secs(5));
+    scan_ticks.tick().await;
+
     loop {
-        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        scan_ticks.tick().await;
 
         // ── Weekly refresh ───────────────────────────────────────────────────
         if last_refresh.elapsed().as_secs() > 7 * 24 * 3600 {

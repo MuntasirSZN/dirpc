@@ -1,32 +1,36 @@
 use std::sync::Arc;
 
 use crate::HashMap;
-use bytes::BytesMut;
-use sockudo_ws::WebSocketStream;
-use sockudo_ws::handshake::{build_response, generate_accept_key, parse_request};
+use compio::dispatcher::Dispatcher;
+use compio::net::{TcpListener, TcpStream};
+use futures_util::StreamExt;
+use serde_json::json;
 use sockudo_ws::protocol::Message;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::broadcast;
+use sockudo_ws::{CompioCompressedWebSocketStream, CompioWebSocketStream};
 use tracing::{debug, info, warn};
 
+use crate::transports::websocket::{WsReader, WsWriter, do_handshake};
 use crate::types::ActivityEvent;
-use serde_json::json;
 
 /// socket_id -> serialized JSON
 type LastMsgs = Arc<HashMap<u64, Arc<str>>>;
 
 pub struct BridgeState {
     pub last_msgs: LastMsgs,
-    pub tx: broadcast::Sender<Arc<str>>,
+    pub tx: async_broadcast::Sender<Arc<str>>,
+    // async-broadcast closes the channel when the last receiver drops; keep one
+    // so clients can subscribe later.
+    _keepalive: async_broadcast::Receiver<Arc<str>>,
 }
 
 impl BridgeState {
     pub fn new() -> Self {
-        let (tx, _) = broadcast::channel(256);
+        let (mut tx, rx) = async_broadcast::broadcast(256);
+        tx.set_overflow(true);
         Self {
             last_msgs: Arc::new(HashMap::default()),
             tx,
+            _keepalive: rx,
         }
     }
 }
@@ -38,14 +42,15 @@ impl Default for BridgeState {
 }
 
 pub async fn start_bridge(
-    mut activity_rx: broadcast::Receiver<ActivityEvent>,
+    mut activity_rx: async_broadcast::Receiver<ActivityEvent>,
     port: u16,
+    dispatcher: Arc<Dispatcher>,
 ) -> std::io::Result<()> {
     let state = Arc::new(BridgeState::new());
 
     // Feed activity → state + broadcast
     let state_feed = state.clone();
-    tokio::spawn(async move {
+    compio::runtime::spawn(async move {
         loop {
             match activity_rx.recv().await {
                 Ok(event) => {
@@ -57,83 +62,64 @@ pub async fn start_bridge(
                         event.pid
                     );
 
-                    // Build the full bridge message matching original arRPC format
-                    // so the Vencord arRPC plugin (and other bridge consumers) receive
-                    // the activity wrapped in an object with pid and socketId.
+                    // Match arRPC's bridge format: activity wrapped with pid and socketId.
                     let bridge_msg = json!({
                         "activity": event.activity,
                         "pid": event.pid,
                         "socketId": event.socket_id.to_string(),
                     });
-                    let json = match serde_json::to_string(&bridge_msg) {
-                        Ok(s) => Arc::<str>::from(s),
-                        Err(_) => continue,
+                    let Ok(json) = serde_json::to_string(&bridge_msg) else {
+                        continue;
                     };
+                    let payload: Arc<str> = Arc::from(json);
 
                     match &event.activity {
                         None => {
                             state_feed.last_msgs.pin().remove(&key);
                         }
                         Some(_) => {
-                            state_feed.last_msgs.pin().insert(key, json.clone());
+                            state_feed.last_msgs.pin().insert(key, payload.clone());
                         }
                     }
 
-                    let _ = state_feed.tx.send(json);
+                    let _ = state_feed.tx.try_broadcast(payload);
                 }
-                Err(broadcast::error::RecvError::Lagged(n)) => {
+                Err(async_broadcast::RecvError::Overflowed(n)) => {
                     warn!("Bridge lagged {} messages", n);
                 }
-                Err(broadcast::error::RecvError::Closed) => break,
+                Err(async_broadcast::RecvError::Closed) => break,
             }
         }
-    });
+    })
+    .detach();
 
-    let addr = format!("127.0.0.1:{}", port);
+    let addr = format!("127.0.0.1:{port}");
     let listener = TcpListener::bind(&addr).await?;
     info!("Bridge listening on ws://{}", addr);
 
-    loop {
-        let (stream, peer) = listener.accept().await?;
-        debug!("Client connected: {}", peer);
+    let mut incoming = listener.incoming();
+    while let Some(result) = incoming.next().await {
+        let stream = result?;
+        debug!("Client connected: {:?}", stream.peer_addr());
 
         let state_conn = state.clone();
-
-        tokio::spawn(async move {
+        let dispatcher = dispatcher.clone();
+        let _ = dispatcher.dispatch(move || async move {
             if let Err(e) = handle_client(stream, state_conn).await {
                 warn!("Client error: {}", e);
             }
         });
     }
+    Ok(())
 }
 
-async fn do_handshake(mut stream: TcpStream) -> anyhow::Result<TcpStream> {
-    let mut buf = BytesMut::with_capacity(4096);
-
-    loop {
-        let n = stream.read_buf(&mut buf).await?;
-        if n == 0 {
-            return Err(anyhow::anyhow!("Connection closed during handshake"));
-        }
-
-        if let Some((req, _)) = parse_request(&buf)? {
-            let accept_key = generate_accept_key(req.key);
-            let response = build_response(&accept_key, None, None);
-            stream.write_all(&response).await?;
-            stream.flush().await?;
-            break;
-        }
-    }
-
-    Ok(stream)
-}
-
-async fn handle_client(stream: TcpStream, state: Arc<BridgeState>) -> anyhow::Result<()> {
-    let stream = do_handshake(stream).await?;
-    let ws = WebSocketStream::server(stream, crate::get_ws_config());
-    let (mut reader, mut writer) = ws.split();
-
-    let mut rx = state.tx.subscribe();
+/// Shared loop for compressed and uncompressed bridge streams.
+async fn serve_bridge<R, W>(mut reader: R, mut writer: W, state: Arc<BridgeState>)
+where
+    R: WsReader,
+    W: WsWriter + 'static,
+{
+    let mut rx = state.tx.new_receiver();
 
     debug!(
         "Bridge client connected, sending catch-up snapshot ({} items)",
@@ -147,41 +133,71 @@ async fn handle_client(stream: TcpStream, state: Arc<BridgeState>) -> anyhow::Re
         .iter()
         .map(|(_, v)| v.clone())
         .collect();
-    for payload in &snapshot {
-        writer.send(Message::text(payload.as_ref())).await?;
-    }
 
-    loop {
-        tokio::select! {
-            // Broadcast → client
-            msg = rx.recv() => {
-                match msg {
-                    Ok(payload) => {
-                        if writer.send(Message::text(&*payload)).await.is_err() {
-                            break;
-                        }
-                    }
-                    Err(broadcast::error::RecvError::Lagged(n)) => {
-                        warn!("Client lagged {} messages", n);
-                    }
-                    Err(broadcast::error::RecvError::Closed) => break,
-                }
+    // Outbound traffic lives in its own task; the connection task only drains
+    // client frames. Neither side races a cancellable compio read.
+    compio::runtime::spawn(async move {
+        for payload in snapshot {
+            if writer
+                .send_msg(Message::text(payload.as_ref()))
+                .await
+                .is_err()
+            {
+                return;
             }
-
-            // Incoming frames from client (ignore content, just drain to detect close)
-            incoming = reader.next() => {
-                match incoming {
-                    Some(Ok(Message::Close(_))) | None => break,
-                    Some(Ok(_)) => {}
-                    Some(Err(e)) => {
-                        debug!("Bridge recv error: {}", e);
+        }
+        loop {
+            match rx.recv().await {
+                Ok(payload) => {
+                    if writer
+                        .send_msg(Message::text(payload.as_ref()))
+                        .await
+                        .is_err()
+                    {
                         break;
                     }
                 }
+                Err(async_broadcast::RecvError::Overflowed(n)) => {
+                    warn!("Client lagged {} messages", n);
+                }
+                Err(async_broadcast::RecvError::Closed) => break,
+            }
+        }
+    })
+    .detach();
+
+    loop {
+        match reader.next_msg().await {
+            Some(Ok(Message::Close(_))) | None => break,
+            Some(Ok(_)) => {}
+            Some(Err(e)) => {
+                debug!("Bridge recv error: {}", e);
+                break;
             }
         }
     }
 
     debug!("Client disconnected");
+}
+
+async fn handle_client(stream: TcpStream, state: Arc<BridgeState>) -> anyhow::Result<()> {
+    let (stream, _client_id, leftover, compressed) = do_handshake(stream, false).await?;
+    let config = crate::get_ws_config();
+
+    if compressed {
+        let deflate = config
+            .compression
+            .to_deflate_config()
+            .expect("compression is enabled in get_ws_config");
+        let ws = CompioCompressedWebSocketStream::server_with_leftover(
+            stream, config, deflate, leftover,
+        );
+        let (reader, writer) = ws.split();
+        serve_bridge(reader, writer, state).await;
+    } else {
+        let ws = CompioWebSocketStream::server_with_leftover(stream, config, leftover);
+        let (reader, writer) = ws.split();
+        serve_bridge(reader, writer, state).await;
+    }
     Ok(())
 }
