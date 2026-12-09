@@ -880,6 +880,26 @@ fn load_mmap_fst(path: &std::path::Path) -> anyhow::Result<Set<Mmap>> {
 
 // ─── Helper: zero-copy match against an archived entry ───────────────────────
 
+/// True when a required argument appears exactly, as a `--key=value` switch,
+/// or as the basename of a path argument (Wine/Proton launchers often pass
+/// full paths). Mirrors the looser matching used by Discord's client.
+fn arg_present(required: &str, args: &[&str]) -> bool {
+    args.iter().any(|arg| {
+        arg == &required
+            || arg
+                .strip_prefix(required)
+                .is_some_and(|rest| rest.starts_with('='))
+            || arg.rsplit(['/', '\\']).next().is_some_and(|base| {
+                let base = strip_64_suffix(base);
+                let cleaned = ["_linux", "_osx", ".exe"]
+                    .iter()
+                    .find_map(|marker| base.strip_suffix(marker))
+                    .unwrap_or(base);
+                cleaned == required
+            })
+    })
+}
+
 fn archived_match(
     archived: &ArchivedDetectableEntry,
     variants: &[CompactString],
@@ -902,9 +922,9 @@ fn archived_match(
         // Check required arguments if specified.
         let args_ok = match &exe.arguments {
             rkyv::option::ArchivedOption::None => true,
-            rkyv::option::ArchivedOption::Some(required) => required
-                .iter()
-                .all(|ra| args.iter().any(|a| *a == ra.as_str())),
+            rkyv::option::ArchivedOption::Some(required) => {
+                required.iter().all(|ra| arg_present(ra.as_str(), args))
+            }
         };
 
         if args_ok {
@@ -928,6 +948,18 @@ pub fn path_variants(path: &str) -> SmallVec<[CompactString; 8]> {
     let mut variants: SmallVec<[CompactString; 8]> = SmallVec::new();
 
     let start = if parts.len() > 4 { parts.len() - 4 } else { 0 };
+
+    // Wine and Steam/Proton prefix the real game path with several components.
+    // Add the directory right after `drive_c` / `common`, but only when it is
+    // far enough back that the trailing-window loop below would not produce it.
+    for (index, part) in parts.iter().enumerate() {
+        if (*part == "drive_c" || *part == "common")
+            && parts.len().saturating_sub(index + 1) >= 3
+            && let Some(next) = parts.get(index + 1)
+        {
+            variants.push(CompactString::from(*next));
+        }
+    }
 
     if start >= parts.len() {
         return variants;
@@ -1056,7 +1088,7 @@ pub fn match_process<'a>(
             if exe.arguments.as_ref().is_some_and(|required_args| {
                 !required_args
                     .iter()
-                    .all(|ra| args.iter().any(|a| *a == ra.as_str()))
+                    .all(|ra| arg_present(ra.as_str(), args))
             }) {
                 continue;
             }
@@ -1070,7 +1102,20 @@ pub fn match_process<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::{DETECTABLE_URL, apply_overrides, parse_detectable_entries, path_variants};
+    use super::{
+        DETECTABLE_URL, apply_overrides, arg_present, parse_detectable_entries, path_variants,
+    };
+
+    #[test]
+    fn required_args_match_switches_and_path_basenames() {
+        assert!(arg_present(
+            "--user-data-dir",
+            &["--user-data-dir=/tmp/profile"]
+        ));
+        assert!(arg_present("csgo", &["/games/csgo/csgo.exe"]));
+        assert!(arg_present("--exact", &["--exact"]));
+        assert!(!arg_present("--missing", &["--other=value"]));
+    }
 
     #[test]
     fn overrides_replace_by_id_and_add_new_entries() {
@@ -1101,6 +1146,12 @@ mod tests {
         );
         let variants = path_variants("/games/BG3/BG3.exe");
         assert!(variants.iter().any(|variant| variant.as_str() == "bg3.exe"));
+        let variants = path_variants("/home/me/.wine/drive_c/Program Files/Game/game.exe");
+        assert!(
+            variants
+                .iter()
+                .any(|variant| variant.as_str() == "Program Files")
+        );
     }
 
     #[test]

@@ -45,6 +45,19 @@ async fn get_process_list_with_system(
             .processes()
             .values()
             .filter_map(|proc| {
+                // Dead/zombie and stopped processes can linger with a stale
+                // cmdline; treating them as running games causes phantom or
+                // stuck activities (arrpc #124, #145).
+                if matches!(
+                    proc.status(),
+                    sysinfo::ProcessStatus::Zombie
+                        | sysinfo::ProcessStatus::Dead
+                        | sysinfo::ProcessStatus::Stop
+                        | sysinfo::ProcessStatus::Tracing
+                        | sysinfo::ProcessStatus::Wakekill
+                ) {
+                    return None;
+                }
                 let path = proc.exe()?.to_string_lossy().into_owned();
                 if path.is_empty() {
                     return None;
