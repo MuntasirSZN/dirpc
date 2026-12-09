@@ -79,12 +79,11 @@ pub(crate) fn cache_db_path() -> PathBuf {
     cache_dir().join("detectable.redb")
 }
 
-/// Default path to the on-disk FST that indexes the ~700k detectable
-/// process strings.  Production callers should use the parameterised
-/// `DetectableDb::open_with_fst` / `rebuild_with_fst` so the FST lives next
-/// to the redb file under caller-controlled paths.
-pub(crate) fn cache_fst_path() -> PathBuf {
-    cache_dir().join("detectable.fst")
+/// FST path paired with a redb database. Keeping it a sibling of the database
+/// means independent databases (tests, embedded consumers) never share an FST
+/// file; for the production cache this resolves to `detectable.fst` as before.
+fn fst_path_for(db_path: &std::path::Path) -> PathBuf {
+    db_path.with_extension("fst")
 }
 
 /// User-provided detectable entries (same JSON shape as Discord's API).
@@ -415,10 +414,9 @@ pub struct DetectableDb {
 }
 
 impl DetectableDb {
-    /// Open an existing redb database and load the mmap'd FST at the default
-    /// cache location.
+    /// Open an existing redb database and load the mmap'd FST stored beside it.
     pub fn open(db_path: &std::path::Path) -> anyhow::Result<Self> {
-        Self::open_with_fst(db_path, &cache_fst_path())
+        Self::open_with_fst(db_path, &fst_path_for(db_path))
     }
 
     /// Open an existing redb database and load the mmap'd FST at `fst_path`.
@@ -444,14 +442,14 @@ impl DetectableDb {
     }
 
     /// Delete any stale database file, create a fresh one, ingest entries,
-    /// and (re)build the FST at the default cache location.
+    /// and (re)build the FST beside the database.
     /// Async because it needs to create the cache directory.
     pub async fn rebuild(
         db_path: &std::path::Path,
         entries: &[DetectableEntry],
     ) -> anyhow::Result<Self> {
         let _ = compio::fs::create_dir_all(cache_dir()).await;
-        Self::rebuild_with_fst(db_path, &cache_fst_path(), entries).await
+        Self::rebuild_with_fst(db_path, &fst_path_for(db_path), entries).await
     }
 
     /// Delete any stale redb file, create a fresh one, ingest entries, and
