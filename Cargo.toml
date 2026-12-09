@@ -5,7 +5,7 @@ edition = "2024"
 license = "GPL-3.0-or-later"
 
 [dependencies]
-tokio = { version = "1.52", features = [
+tokio = { version = "1.54", features = [
   "rt",
   "rt-multi-thread",
   "macros",
@@ -16,7 +16,7 @@ tokio = { version = "1.52", features = [
   "io-util",
   "parking_lot",
 ] }
-sockudo-ws = { version = "2.0", default-features = false, features = [
+sockudo-ws = { version = "3.2", default-features = false, features = [
   "simd",
   "avx2",
   "avx512",
@@ -31,8 +31,8 @@ sockudo-ws = { version = "2.0", default-features = false, features = [
 ] }
 bytes = "1"
 serde = { version = "1", features = ["derive"] }
-jiff = "0.2"
-sysinfo = "0.39"
+jiff = "1.1"
+sysinfo = "0.40"
 reqwest = { version = "0.13", features = [
   "rustls",
   "socks",
@@ -51,7 +51,7 @@ tracing-subscriber = { version = "0.3", features = [
 ] }
 anyhow = { version = "1", features = ["backtrace"] }
 serde_json = { package = "jzon-rs-compat", version = "0.3", features = ["simd", "fast-float"] }
-redb = "4"
+redb = "5"
 fst = "0.4"
 rkyv = { version = "0.8", features = ["smallvec-1"] }
 papaya = "0.2"
@@ -63,22 +63,22 @@ smallvec = { version = "1", features = [
 ] }
 compact_str = { version = "0.10", features = ["serde", "rkyv", "smallvec"] }
 simdutf8 = "0.1"
-memmap2 = "0.9.11"
+memmap2 = "0.9.12"
 
 [target.'cfg(not(target_env = "msvc"))'.dependencies]
-mimalloc-safe = { version = "0.1", default-features = false, features = [
+mimalloc-safe = { version = "0.2", default-features = false, features = [
   "extended",
 ] }
 
 
 [target.'cfg(target_arch = "aarch64")'.dependencies]
-mimalloc-safe = { version = "0.1", default-features = false, features = [
+mimalloc-safe = { version = "0.2", default-features = false, features = [
   "extended",
   "no_opt_arch",
 ] }
 
 [target.'cfg(target_env = "msvc")'.dependencies]
-mimalloc-safe = { version = "0.1", default-features = false, features = [
+mimalloc-safe = { version = "0.2", default-features = false, features = [
   "extended",
   "no_opt_arch",
   "override",
@@ -92,7 +92,7 @@ rkyv = { version = "0.8", features = ["big_endian"] }
 
 [dev-dependencies]
 tokio-test = "0.4"
-divan = { version = "5", package = "codspeed-divan-compat" }
+divan = { version = "6", package = "codspeed-divan-compat" }
 
 [[bench]]
 name = "benchmarks"

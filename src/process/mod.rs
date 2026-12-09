@@ -24,14 +24,18 @@ pub struct ProcessInfo {
 /// Read the current process list using [`sysinfo`] (cross-platform).
 pub async fn get_process_list() -> Vec<ProcessInfo> {
     use sysinfo::System;
-    let (_sys, processes) = get_process_list_with_system(System::new()).await;
-    processes
+    let Ok(sys) = System::new() else {
+        return Vec::new();
+    };
+    get_process_list_with_system(sys)
+        .await
+        .map_or_else(Vec::new, |(_sys, processes)| processes)
 }
 
 async fn get_process_list_with_system(
     mut sys: sysinfo::System,
-) -> (sysinfo::System, Vec<ProcessInfo>) {
-    tokio::task::spawn_blocking(|| {
+) -> Option<(sysinfo::System, Vec<ProcessInfo>)> {
+    match tokio::task::spawn_blocking(|| {
         use sysinfo::ProcessesToUpdate;
         sys.refresh_processes(ProcessesToUpdate::All, false);
 
@@ -59,7 +63,10 @@ async fn get_process_list_with_system(
         (sys, processes)
     })
     .await
-    .unwrap_or_else(|_| (sysinfo::System::new(), Vec::new()))
+    {
+        Ok(result) => Some(result),
+        Err(_) => sysinfo::System::new().ok().map(|sys| (sys, Vec::new())),
+    }
 }
 
 /// Run the process scanner loop: every 5 seconds scan running processes and
@@ -112,7 +119,10 @@ pub async fn start_process_scanner(state: Arc<ServerState>) {
     // pid → app_id for currently-active games.
     let mut active: AHashMap<u32, CompactString> = AHashMap::default();
     let mut last_refresh = std::time::Instant::now();
-    let mut sys = System::new();
+    let Ok(mut sys) = System::new() else {
+        warn!("Failed to initialize process scanner");
+        return;
+    };
 
     loop {
         tokio::time::sleep(std::time::Duration::from_secs(5)).await;
@@ -139,7 +149,10 @@ pub async fn start_process_scanner(state: Arc<ServerState>) {
             last_refresh = std::time::Instant::now();
         }
 
-        let (next_sys, processes) = get_process_list_with_system(sys).await;
+        let Some((next_sys, processes)) = get_process_list_with_system(sys).await else {
+            warn!("Failed to reinitialize process scanner after a scan task failure");
+            return;
+        };
         sys = next_sys;
         scan_once(&state, &db, &mut active, &processes).await;
     }
