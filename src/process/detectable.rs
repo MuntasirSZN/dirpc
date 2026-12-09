@@ -953,6 +953,13 @@ pub fn path_variants(path: &str) -> SmallVec<[CompactString; 8]> {
                 variants.push(CompactString::from(cleaned));
             }
         }
+        // Discord's detectable names are usually lowercase, while Wine/Proton
+        // and Linux paths often preserve the game's original casing (arrpc
+        // #30, #33, #45, #63, #74, #103, #113, #127, #138, #150, #176).
+        // Only pay for this when the path actually contains uppercase bytes.
+        if !suffix.contains('/') && suffix.bytes().any(|byte| byte.is_ascii_uppercase()) {
+            variants.push(CompactString::from(suffix.to_ascii_lowercase()));
+        }
         // Advance past the next '/' separator to get the next shorter suffix.
         if let Some(pos) = suffix.find('/') {
             offset += pos + 1;
@@ -1092,6 +1099,8 @@ mod tests {
                 .iter()
                 .any(|variant| variant.as_str() == "Factorio")
         );
+        let variants = path_variants("/games/BG3/BG3.exe");
+        assert!(variants.iter().any(|variant| variant.as_str() == "bg3.exe"));
     }
 
     #[test]

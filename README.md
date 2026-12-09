@@ -22,4 +22,7 @@ Node's `http.createServer()` used as the host for WebSocket upgrades — there i
 no separate HTTP RPC protocol. dirpc serves the same role directly with a
 `compio::net::TcpListener`, so that box is covered.
 
+For running at login/Linux background, an example systemd user unit is in
+[`docs/systemd/dirpc.service`](docs/systemd/dirpc.service) (`systemctl --user enable --now dirpc`).
+
 Parity with arRPC's issue backlog is tracked in [`docs/ARRPC_ISSUES.md`](docs/ARRPC_ISSUES.md).

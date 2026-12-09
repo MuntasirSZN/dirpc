@@ -1,0 +1,12 @@
+[Unit]
+Description=dirpc - Rust implementation of Discord local RPC
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=%h/.cargo/bin/dirpc
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
