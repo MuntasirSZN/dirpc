@@ -89,7 +89,7 @@ Status meanings:
 | [178](https://github.com/OpenAsar/arrpc/issues/178) | closed | issue | windows game detection broken when WMIC is unavailable | Windows process enumeration via sysinfo, no WMIC |
 | [169](https://github.com/OpenAsar/arrpc/issues/169) | closed | issue | 3.6.0 committed but not published as release | release process not applicable |
 | [161](https://github.com/OpenAsar/arrpc/issues/161) | open | PR | Fixed server crashing upon receiving an invalid payload. | invalid payload handling already present |
-| [160](https://github.com/OpenAsar/arrpc/issues/160) | open | issue | Error: RPC Server crashes upon invaild payload on both IPC and WebSocket | invalid payloads rejected safely (serde), no crash |
+| [160](https://github.com/OpenAsar/arrpc/issues/160) | open | issue | Error: RPC Server crashes upon invalid payload on both IPC and WebSocket | invalid payloads rejected safely (serde), no crash |
 | [159](https://github.com/OpenAsar/arrpc/issues/159) | closed | issue | Usage with third-party servers | arRPC closed fix/bug — dirpc's implementation should be checked |
 | [157](https://github.com/OpenAsar/arrpc/issues/157) | closed | issue | d | arRPC closed fix/bug — dirpc's implementation should be checked |
 | [156](https://github.com/OpenAsar/arrpc/issues/156) | open | issue | Memory leak after running for a long time on Linux | Rust ownership avoids arRPC's JS memory growth |
@@ -124,7 +124,7 @@ Status meanings:
 | [56](https://github.com/OpenAsar/arrpc/issues/56) | closed | issue | arrpc no longer works as of latest discord update (Linux) | arRPC closed fix/bug — dirpc's implementation should be checked |
 | [54](https://github.com/OpenAsar/arrpc/issues/54) | open | issue | [README] Add quick launch tip | README covers usage/quick start |
 | [51](https://github.com/OpenAsar/arrpc/issues/51) | open | PR | Update README.md | README updates not applicable |
-| [47](https://github.com/OpenAsar/arrpc/issues/47) | open | issue | Grabing activity from Steam | Steam activity — TODO (see actionable section) |
+| [47](https://github.com/OpenAsar/arrpc/issues/47) | open | issue | Grabbing activity from Steam | Steam activity — TODO (see actionable section) |
 | [43](https://github.com/OpenAsar/arrpc/issues/43) | closed | issue | music bee status does not stop / clear when pausing music (works on normal discord client) | arRPC closed fix/bug — dirpc's implementation should be checked |
 | [41](https://github.com/OpenAsar/arrpc/issues/41) | closed | issue | doesnt work (output) | arRPC closed fix/bug — dirpc's implementation should be checked |
 | [38](https://github.com/OpenAsar/arrpc/issues/38) | closed | issue | Doesn't play nicely with RiiTag-RPC (missing RPC features?) | arRPC closed fix/bug — dirpc's implementation should be checked |
