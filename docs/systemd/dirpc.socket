@@ -1,0 +1,8 @@
+[Unit]
+Description=dirpc bridge socket
+
+[Socket]
+ListenStream=127.0.0.1:1337
+
+[Install]
+WantedBy=sockets.target

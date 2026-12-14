@@ -11,7 +11,7 @@ use futures_channel::mpsc;
 use futures_util::{Sink, SinkExt, Stream, StreamExt};
 use tracing::{debug, error, info, warn};
 
-use crate::server::{READY_PAYLOAD, SOCKET_QUEUE_CAPACITY, ServerState};
+use crate::server::{SOCKET_QUEUE_CAPACITY, ServerState};
 use crate::types::{Handshake, IpcOpcode};
 
 const IPC_PROBE_TIMEOUT_MS: u64 = 60;
@@ -178,6 +178,11 @@ where
         return;
     }
 
+    if handshake.client_id.is_empty() {
+        warn!("IPC handshake without client_id");
+        return;
+    }
+
     let client_id = handshake.client_id;
     let socket_id = state.next_id();
     debug!(
@@ -189,7 +194,7 @@ where
     if let Err(e) = frames_out
         .send(IpcFrame {
             opcode: IpcOpcode::Frame as i32,
-            body: READY_PAYLOAD.as_bytes().to_vec(),
+            body: state.ready_payload().into_bytes(),
         })
         .await
     {
@@ -243,8 +248,9 @@ where
                 Some(IpcOpcode::Frame) => {
                     match serde_json::from_slice::<crate::types::RpcMessage>(&frame.body) {
                         Ok(msg) => {
-                            if let Some(resp) =
-                                state.handle_message(socket_id, &client_id, &msg).await
+                            if let Some(resp) = state
+                                .handle_message_with_transport(socket_id, &client_id, &msg, "ipc")
+                                .await
                             {
                                 state.send_to_socket(socket_id, resp).await;
                             }

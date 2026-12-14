@@ -39,7 +39,10 @@ async fn get_process_list_with_system(
 ) -> Option<(sysinfo::System, Vec<ProcessInfo>)> {
     match compio::runtime::spawn_blocking(|| {
         use sysinfo::ProcessesToUpdate;
-        sys.refresh_processes(ProcessesToUpdate::All, false);
+        // Prune vanished processes: with remove_dead=false sysinfo keeps
+        // them (with stale status/cmdline), so exited games would linger
+        // as detected forever and never emit their lost/clear event.
+        sys.refresh_processes(ProcessesToUpdate::All, true);
 
         let processes = sys
             .processes()
@@ -47,7 +50,7 @@ async fn get_process_list_with_system(
             .filter_map(|proc| {
                 // Dead/zombie and stopped processes can linger with a stale
                 // cmdline; treating them as running games causes phantom or
-                // stuck activities (arrpc #124, #145).
+                // stuck activities.
                 if matches!(
                     proc.status(),
                     sysinfo::ProcessStatus::Zombie
@@ -58,7 +61,18 @@ async fn get_process_list_with_system(
                 ) {
                     return None;
                 }
-                let path = proc.exe()?.to_string_lossy().into_owned();
+                // `exe()` is empty for some processes (wrapped/short-lived
+                // launchers, some Wine builds); fall back to argv[0] so games
+                // started without an absolute path are still detected.
+                let path = proc
+                    .exe()
+                    .map(|exe| exe.to_string_lossy().into_owned())
+                    .filter(|exe| !exe.is_empty())
+                    .or_else(|| {
+                        proc.cmd()
+                            .first()
+                            .map(|arg0| arg0.to_string_lossy().into_owned())
+                    })?;
                 if path.is_empty() {
                     return None;
                 }
@@ -217,7 +231,19 @@ pub async fn scan_once(
 
     for proc in processes {
         let args_refs: SmallVec<[&str; 8]> = proc.args.iter().map(CompactString::as_str).collect();
-        if let Some((id, name)) = db.match_process(&proc.path, &args_refs) {
+        // Emulators launch the game image as an argument (Dolphin, PCSX2,
+        // DuckStation); try path-like args when the executable itself is not
+        // a detectable game.
+        let matched = db.match_process(&proc.path, &args_refs).or_else(|| {
+            proc.args.iter().find_map(|arg| {
+                if arg.contains('/') || arg.contains('\\') {
+                    db.match_process(arg, &[])
+                } else {
+                    None
+                }
+            })
+        });
+        if let Some((id, name)) = matched {
             present.insert(proc.pid);
 
             // Newly detected game.

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.muntasir.dirpc</string>
+
+    <!-- Adjust to where you installed the dirpc binary. -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/opt/homebrew/bin/dirpc</string>
+    </array>
+
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+
+    <key>StandardOutPath</key>
+    <string>/tmp/dirpc.log</string>
+    <key>StandardErrorPath</key>
+    <string>/tmp/dirpc.log</string>
+</dict>
+</plist>

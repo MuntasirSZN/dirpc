@@ -1,0 +1,16 @@
+{
+  "name": "dirpc-e2e-official-sdk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "End-to-end check of dirpc using Discord's official discord-rpc SDK",
+  "main": "e2e.js",
+  "scripts": {
+    "start": "bun e2e.js"
+  },
+  "dependencies": {
+    "discord-rpc": "^4.0.1"
+  },
+  "trustedDependencies": [
+    "register-scheme"
+  ]
+}

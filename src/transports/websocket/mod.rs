@@ -1,14 +1,10 @@
 use std::sync::Arc;
 
-use bytes::{Bytes, BytesMut};
 use compact_str::CompactString;
-use compio::buf::BufResult;
 use compio::dispatcher::Dispatcher;
-use compio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use compio::net::{TcpListener, TcpStream};
 use futures_channel::mpsc;
 use futures_util::StreamExt;
-use sockudo_ws::handshake::{build_response, generate_accept_key, parse_request};
 use sockudo_ws::protocol::Message;
 use sockudo_ws::{
     CompioCompressedSplitReader, CompioCompressedSplitWriter, CompioCompressedWebSocketStream,
@@ -16,8 +12,13 @@ use sockudo_ws::{
 };
 use tracing::{debug, info, warn};
 
-use crate::server::{READY_PAYLOAD, SOCKET_QUEUE_CAPACITY, ServerState};
+use crate::server::{SOCKET_QUEUE_CAPACITY, ServerState};
 use crate::types::RpcMessage;
+
+mod handshake;
+mod http;
+
+pub(crate) use handshake::do_handshake;
 
 /// Wire encoding negotiated in the upgrade query.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,10 +27,6 @@ pub(crate) enum Encoding {
     /// erlpack / Erlang External Term Format.
     Etf,
 }
-
-const MAX_WS_HANDSHAKE_BYTES: usize = 16 * 1024;
-const DEFLATE_RESPONSE: &str =
-    "permessage-deflate; server_no_context_takeover; client_no_context_takeover";
 
 /// Sockudo's split halves expose inherent `next`/`send` methods rather than
 /// `Stream`/`Sink`; these traits let one loop serve both stream variants.
@@ -163,88 +160,6 @@ pub async fn start_ws_server(
     ))
 }
 
-/// Complete the HTTP upgrade. `validate` enables Discord's query/Origin checks;
-/// the bridge skips them. Returns whether permessage-deflate was negotiated.
-pub(crate) async fn do_handshake(
-    mut stream: TcpStream,
-    validate: bool,
-) -> anyhow::Result<(TcpStream, CompactString, Option<Bytes>, bool, Encoding)> {
-    let mut buf = BytesMut::with_capacity(4096);
-
-    loop {
-        let BufResult(res, read_buf) = stream.append(buf).await;
-        buf = read_buf;
-        if res? == 0 {
-            return Err(anyhow::anyhow!("Connection closed during handshake"));
-        }
-        if buf.len() > MAX_WS_HANDSHAKE_BYTES {
-            stream
-                .write_all(
-                    http_error_response("431 Request Header Fields Too Large", "request too large")
-                        .into_bytes(),
-                )
-                .await
-                .0?;
-            return Err(anyhow::anyhow!("WS: handshake too large"));
-        }
-
-        let Some((req, consumed)) = parse_request(&buf)? else {
-            continue;
-        };
-
-        let (v, encoding, client_id) = parse_query(&buf);
-        let client_id = CompactString::from(client_id);
-        let encoding = match encoding.unwrap_or("json") {
-            "json" => Encoding::Json,
-            "etf" => Encoding::Etf,
-            other => {
-                stream
-                    .write_all(
-                        http_error_response("400 Bad Request", "unsupported encoding").into_bytes(),
-                    )
-                    .await
-                    .0?;
-                return Err(anyhow::anyhow!("WS: unsupported encoding {other}"));
-            }
-        };
-
-        if validate {
-            if v != Some(1) {
-                stream
-                    .write_all(http_error_response("400 Bad Request", "v must be 1").into_bytes())
-                    .await
-                    .0?;
-                return Err(anyhow::anyhow!("WS: v must be 1"));
-            }
-
-            if !validate_origin(req.origin.unwrap_or("")) {
-                stream
-                    .write_all(
-                        http_error_response("403 Forbidden", "origin not allowed").into_bytes(),
-                    )
-                    .await
-                    .0?;
-                return Err(anyhow::anyhow!("WS: origin not allowed"));
-            }
-        }
-
-        let compressed = req
-            .extensions
-            .is_some_and(|ext| ext.contains("permessage-deflate"));
-        let accept_key = generate_accept_key(req.key);
-        let response = build_response(&accept_key, None, compressed.then_some(DEFLATE_RESPONSE));
-        stream.write_all(response).await.0?;
-        stream.flush().await?;
-
-        let leftover = if consumed < buf.len() {
-            Some(buf.split_off(consumed).freeze())
-        } else {
-            None
-        };
-        return Ok((stream, client_id, leftover, compressed, encoding));
-    }
-}
-
 fn frame_for(payload: &str, encoding: Encoding) -> anyhow::Result<Message> {
     match encoding {
         Encoding::Json => Ok(Message::text(payload)),
@@ -287,8 +202,8 @@ where
     R: WsReader,
     W: WsWriter + 'static,
 {
-    // Send DISPATCH/READY.
-    if send_payload(&mut writer, READY_PAYLOAD, encoding)
+    // Send DISPATCH/READY (real user when a bridge client published one).
+    if send_payload(&mut writer, &state.ready_payload(), encoding)
         .await
         .is_err()
     {
@@ -347,7 +262,8 @@ where
 }
 
 async fn handle_connection(stream: TcpStream, state: Arc<ServerState>) -> anyhow::Result<()> {
-    let (stream, client_id, leftover, compressed, encoding) = do_handshake(stream, true).await?;
+    let (stream, client_id, leftover, compressed, encoding) =
+        do_handshake(stream, true, Some(state.clone())).await?;
     let config = crate::get_ws_config();
 
     let socket_id = state.next_id();
@@ -385,6 +301,35 @@ mod tests {
         assert!(validate_origin("http://127.0.0.1"));
         assert!(!validate_origin("http://localhost.evil.example"));
         assert!(!validate_origin("https://reactive.fugi.tech"));
+    }
+
+    #[test]
+    fn test_close_frame_shape() {
+        // Mirror of the close frame written for invalid version/encoding/origin.
+        let reason = "Invalid version";
+        let code: u16 = 4004;
+        let mut frame = Vec::new();
+        frame.push(0x88);
+        frame.push(reason.len() as u8 + 2);
+        frame.extend_from_slice(&code.to_be_bytes());
+        frame.extend_from_slice(reason.as_bytes());
+        assert_eq!(frame[0], 0x88);
+        assert_eq!(frame[1] as usize, frame.len() - 2);
+        assert_eq!(&frame[2..4], &4004u16.to_be_bytes());
+    }
+
+    #[test]
+    fn test_parse_http_rpc_head() {
+        use super::http::parse_http_head;
+        let raw = b"POST /rpc?v=1&client_id=abc HTTP/1.1\r\nHost: 127.0.0.1:6463\r\nContent-Type: application/json\r\nContent-Length: 5\r\nOrigin: https://discord.com\r\n\r\nhello";
+        let (head, consumed) = parse_http_head(raw).expect("head parsed");
+        assert_eq!(head.method, "POST");
+        assert!(head.path.starts_with("/rpc?"));
+        assert_eq!(head.content_length, 5);
+        assert_eq!(head.content_type.as_deref(), Some("application/json"));
+        assert_eq!(head.origin.as_deref(), Some("https://discord.com"));
+        assert_eq!(&raw[consumed..], b"hello");
+        assert!(parse_http_head(b"POST /rpc HTTP/1.1\r\nHost: x\r\n").is_none());
     }
 
     #[test]

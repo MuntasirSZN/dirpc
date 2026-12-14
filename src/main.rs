@@ -66,8 +66,11 @@ async fn main() {
     // Bridge.
     let bridge_port = cli.bridge_port;
     let bridge_dispatcher = dispatcher.clone();
+    let server_bridge = state.clone();
     compio::runtime::spawn(async move {
-        if let Err(e) = start_bridge(activity_rx, bridge_port, bridge_dispatcher).await {
+        if let Err(e) =
+            start_bridge(activity_rx, server_bridge, bridge_port, bridge_dispatcher).await
+        {
             tracing::error!("Bridge error: {}", e);
         }
     })

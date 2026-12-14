@@ -10,36 +10,50 @@ Status meanings:
 - **triage** — user report; reproduce before deciding
 - **n/a** — Node packaging, JS example/plugin, release tooling, or UI concern
 
-## Done in dirpc (33)
+## Done in dirpc (47)
 
 | # | arRPC state | type | title | dirpc note |
 |---:|---|---|---|---|
+| [181](https://github.com/OpenAsar/arrpc/issues/181) | open | issue | Dolphin Emulator doesn't appear with Rich Presence! | emulator argument paths are tried as game paths |
+| [180](https://github.com/OpenAsar/arrpc/issues/180) | open | issue | Forza Horizon 6 not detected on Linux (empty executables in detectable list) | entries without executables match by name/slug directory components |
+| [177](https://github.com/OpenAsar/arrpc/issues/177) | closed | PR | Fix not detecting Team Fortress 2. | specificity scoring (exact > args > name-in-path > exe length) |
 | [176](https://github.com/OpenAsar/arrpc/issues/176) | open | issue | Team Fortress 2 not detected on Windows and Linux. | case-insensitive path variants + platform suffix stripping + detection overrides |
 | [174](https://github.com/OpenAsar/arrpc/issues/174) | open | issue | Path of Exile 2 is being detected as Path of Exile 1 | argument + case-insensitive matching disambiguates similar entries |
 | [170](https://github.com/OpenAsar/arrpc/issues/170) | open | issue | Feature Request: detection_override.json file to override existing or add custom applications | detectable overrides by application id |
 | [167](https://github.com/OpenAsar/arrpc/issues/167) | open | issue | Games Doesn't Appear | Wine/Proton + case-insensitive path variants + overrides |
+| [165](https://github.com/OpenAsar/arrpc/issues/165) | closed | PR | Fix process detection for executables without path separators | argv[0] fallback when exe path is unavailable |
 | [163](https://github.com/OpenAsar/arrpc/issues/163) | open | PR | Added CommandLine arguments support for Windows & Added Mindustry JAR in detectable.json | command-line argument matching broadened |
+| [154](https://github.com/OpenAsar/arrpc/issues/154) | open | PR | Support systemd socket activation | bridge adopts the systemd-provided listening socket (fd 3) |
 | [153](https://github.com/OpenAsar/arrpc/issues/153) | open | issue | Some games aren't detected | Wine/Proton + case-insensitive path variants + overrides |
 | [152](https://github.com/OpenAsar/arrpc/issues/152) | open | issue | [arRPC > websocket] disallowed origin http://localhost | localhost/127.0.0.1 origins allowed |
 | [150](https://github.com/OpenAsar/arrpc/issues/150) | open | issue | Doesn't detect native BLASPHEMOUS | case-insensitive path variants + platform suffix stripping + detection overrides |
 | [145](https://github.com/OpenAsar/arrpc/issues/145) | closed | issue | arrpc detects game even when disconnected | dead/zombie/stopped processes filtered out of scans |
+| [144](https://github.com/OpenAsar/arrpc/issues/144) | open | issue | Run in the background on MacOS | launchd example in docs/launchd/ |
 | [143](https://github.com/OpenAsar/arrpc/issues/143) | open | PR | Improved Linux detection fixes | case-insensitive path variants + platform suffix stripping + detection overrides |
 | [138](https://github.com/OpenAsar/arrpc/issues/138) | open | issue | arrpc cannot detect steam games (not every tho?) | case-insensitive path variants + platform suffix stripping + detection overrides |
+| [129](https://github.com/OpenAsar/arrpc/issues/129) | open | PR | fix: process detection if its a single path | argv[0] fallback when exe path is unavailable |
 | [127](https://github.com/OpenAsar/arrpc/issues/127) | open | issue | arrpc not showing my game on windows (steam) but it works on arch linux | case-insensitive path variants + platform suffix stripping + detection overrides |
+| [125](https://github.com/OpenAsar/arrpc/issues/125) | open | issue | Assetto Corsa Competizione is being recognized as both ACC and Assassin's Creed: Rogue | specificity scoring picks the best-matching entry |
 | [124](https://github.com/OpenAsar/arrpc/issues/124) | open | PR | Linux: ignore suspended processes | dead/zombie/stopped processes filtered out of scans |
 | [117](https://github.com/OpenAsar/arrpc/issues/117) | open | issue | Allow for adding custom apps | custom apps — same override file |
 | [116](https://github.com/OpenAsar/arrpc/issues/116) | open | issue | Start server on startup | systemd user unit example in docs/systemd/dirpc.service |
 | [113](https://github.com/OpenAsar/arrpc/issues/113) | open | issue | Satisfactory Steam version not recognized | case-insensitive path variants + platform suffix stripping + detection overrides |
 | [108](https://github.com/OpenAsar/arrpc/issues/108) | open | issue | Discord Desktop doing more than just scanning for detectable.json | platform suffixes `_linux`, `_osx`, `.exe` stripped in path variants |
+| [105](https://github.com/OpenAsar/arrpc/issues/105) | open | issue | Vesktop does not recognize Steam games (arrpc enabled) | install-directory name/slug matching for Steam games |
 | [103](https://github.com/OpenAsar/arrpc/issues/103) | open | issue | Native linux games: Factorio and Software Inc. not detecthed | case-insensitive path variants + platform suffix stripping + detection overrides |
 | [92](https://github.com/OpenAsar/arrpc/issues/92) | open | PR | Improve linux game detection | case-insensitive path variants + platform suffix stripping + detection overrides |
 | [91](https://github.com/OpenAsar/arrpc/issues/91) | open | issue | LabyMod RPC (Minecraft client) showing regular Minecraft instead | required args now match `--key=value` and path basenames |
 | [88](https://github.com/OpenAsar/arrpc/issues/88) | open | issue | Adding a systemd user service example file | systemd user unit example in docs/systemd/dirpc.service |
 | [86](https://github.com/OpenAsar/arrpc/issues/86) | open | issue | [Suggestion] Use steam AppId to identify running steam games? | Steam app-id / argument matching broadened |
+| [83](https://github.com/OpenAsar/arrpc/issues/83) | open | issue | Steam games' custom rich presence not showing up | install-directory name/slug matching for Steam games |
+| [79](https://github.com/OpenAsar/arrpc/issues/79) | open | issue | Support for mute/deafen commands - Feature Request | SET_USER_VOICE_SETTINGS forwarded to bridge and echoed |
 | [75](https://github.com/OpenAsar/arrpc/issues/75) | closed | PR | process: fix linux game detection | case-insensitive path variants + platform suffix stripping + detection overrides |
 | [74](https://github.com/OpenAsar/arrpc/issues/74) | closed | issue | Game detection on Linux is very broken | case-insensitive path variants + platform suffix stripping + detection overrides |
+| [69](https://github.com/OpenAsar/arrpc/issues/69) | open | issue | Red Dead Redemption 2 showing as Red Dead Online, even if the RDO entry is deleted from detectable.json | specificity scoring; unwanted entries removable via overrides |
 | [66](https://github.com/OpenAsar/arrpc/issues/66) | open | issue | [arRPC > websocket] disallowed origin https://streamkit.discord.com | streamkit.discord.com origin allowed |
 | [63](https://github.com/OpenAsar/arrpc/issues/63) | closed | issue | Allow windows games to be detected on linux | case-insensitive path variants + platform suffix stripping + detection overrides |
+| [61](https://github.com/OpenAsar/arrpc/issues/61) | open | issue | Support for voice activity? (SPEAKING_START/STOP) | SUBSCRIBE acks with arg filtering; any DISPATCH forwarded from publishers to matching subscribers; the Vencord plugin publishes real voice events |
+| [58](https://github.com/OpenAsar/arrpc/issues/58) | closed | issue | Not detecting games with rpc | detection hardening (variants, scoring, overrides, argv fallback) |
 | [53](https://github.com/OpenAsar/arrpc/issues/53) | closed | issue | Wrong game | case-insensitive path variants + platform suffix stripping + detection overrides |
 | [52](https://github.com/OpenAsar/arrpc/issues/52) | open | issue | Ability to register custom games | custom registered games — `detectable_override.json` |
 | [45](https://github.com/OpenAsar/arrpc/issues/45) | closed | issue | Baldur's Gate 3 is not getting detected. | case-insensitive path variants + platform suffix stripping + detection overrides |
@@ -48,48 +62,37 @@ Status meanings:
 | [30](https://github.com/OpenAsar/arrpc/issues/30) | open | issue | Detects Team Fortress 2 as Garry's Mod | case-insensitive path variants + platform suffix stripping + detection overrides |
 | [20](https://github.com/OpenAsar/arrpc/issues/20) | open | issue | produce "community"/our own detectable DB? | user-provided detectable DB via detectable_override.json |
 
-## Todo / actionable (20)
+## Todo / actionable (3)
 
 | # | arRPC state | type | title | dirpc note |
 |---:|---|---|---|---|
-| [181](https://github.com/OpenAsar/arrpc/issues/181) | open | issue | Dolphin Emulator doesn't appear with Rich Presence! | game detectability/data fix — check detectable DB + path rules |
-| [180](https://github.com/OpenAsar/arrpc/issues/180) | open | issue | Forza Horizon 6 not detected on Linux (empty executables in detectable list) | game detectability/data fix — check detectable DB + path rules |
-| [179](https://github.com/OpenAsar/arrpc/issues/179) | open | issue | bridge_mod.js fails to find Dispatcher (in silently failing way) | bridge_mod.js Dispatcher lookup — JS example, but bridge payload contract should be checked |
-| [177](https://github.com/OpenAsar/arrpc/issues/177) | closed | PR | Fix not detecting Team Fortress 2. | upstream fix in arRPC PR — check whether dirpc needs equivalent |
-| [166](https://github.com/OpenAsar/arrpc/issues/166) | open | issue | Bridge (Discord client end) doesn't work | bridge client compatibility report — verify against dirpc bridge |
-| [165](https://github.com/OpenAsar/arrpc/issues/165) | closed | PR | Fix process detection for executables without path separators | upstream fix in arRPC PR — check whether dirpc needs equivalent |
-| [155](https://github.com/OpenAsar/arrpc/issues/155) | open | issue | Connect rpc directly to Vencord | direct Vencord connection (skip bridge hop) |
-| [154](https://github.com/OpenAsar/arrpc/issues/154) | open | PR | Support systemd socket activation | socket activation itself still TODO; plain service example added |
-| [144](https://github.com/OpenAsar/arrpc/issues/144) | open | issue | Run in the background on MacOS | launchd example not yet added (systemd example is Linux-only) |
-| [139](https://github.com/OpenAsar/arrpc/issues/139) | closed | PR | detectable.json: detect 'half-life 2' on linux systems | upstream fix in arRPC PR — check whether dirpc needs equivalent |
-| [135](https://github.com/OpenAsar/arrpc/issues/135) | open | issue | Arrpc doesn't works using the bridge mod code due to app asset fetch error | bridge asset fetch errors — likely client-side, verify |
-| [129](https://github.com/OpenAsar/arrpc/issues/129) | open | PR | fix: process detection if its a single path | upstream fix in arRPC PR — check whether dirpc needs equivalent |
-| [105](https://github.com/OpenAsar/arrpc/issues/105) | open | issue | Vesktop does not recognize Steam games (arrpc enabled) | game detectability/data fix — check detectable DB + path rules |
-| [83](https://github.com/OpenAsar/arrpc/issues/83) | open | issue | Steam games' custom rich presence not showing up | game detectability/data fix — check detectable DB + path rules |
-| [79](https://github.com/OpenAsar/arrpc/issues/79) | open | issue | Support for mute/deafen commands - Feature Request | mute/deafen RPC commands — needs client cooperation |
-| [69](https://github.com/OpenAsar/arrpc/issues/69) | open | issue | Red Dead Redemption 2 showing as Red Dead Online, even if the RDO entry is deleted from detectable.json | game detectability/data fix — check detectable DB + path rules |
-| [61](https://github.com/OpenAsar/arrpc/issues/61) | open | issue | Support for voice activity? (SPEAKING_START/STOP) | voice activity `SPEAKING_START/STOP` — needs bridge client support |
-| [58](https://github.com/OpenAsar/arrpc/issues/58) | closed | issue | Not detecting games with rpc | game detectability/data fix — check detectable DB + path rules |
-| [18](https://github.com/OpenAsar/arrpc/issues/18) | open | issue | support advanced RPC | advanced RPC (`AUTHORIZE`, etc.) — needs Discord client/OAuth cooperation |
-| [17](https://github.com/OpenAsar/arrpc/issues/17) | open | issue | support replacing discord desktop's RPC with arRPC? | replace Discord desktop RPC entirely — needs client cooperation |
+| [179](https://github.com/OpenAsar/arrpc/issues/179) | open | issue | bridge_mod.js fails to find Dispatcher (in silently failing way) | superseded for Vencord by plugins/vencord/dirpc.ts (webpack FluxDispatcher, no global lookup) |
+| [18](https://github.com/OpenAsar/arrpc/issues/18) | open | issue | support advanced RPC | AUTHENTICATE validated via Discord API; desktop-client validation for voice/AUTHORIZE; bridge relay covers guild/channel/user/member/role/voice/quest commands with the Vencord plugin connected; AUTHORIZE full flow incl. consent modal via the plugin |
+| [17](https://github.com/OpenAsar/arrpc/issues/17) | open | issue | support replacing discord desktop's RPC with arRPC? | bridge query relay + plugins/vencord/dirpc.ts: full session commands answered inside Discord while the plugin is connected (standalone stubs otherwise) |
 
-## Already covered (71)
+## Already covered (77)
 
 | # | arRPC state | type | title | dirpc note |
 |---:|---|---|---|---|
 | [178](https://github.com/OpenAsar/arrpc/issues/178) | closed | issue | windows game detection broken when WMIC is unavailable | Windows process enumeration via sysinfo, no WMIC |
+| [172](https://github.com/OpenAsar/arrpc/issues/172) | open | issue | [Feature Request] Real User Information | bridge plugin announces the real logged-in user (DIRPC_HELLO); READY/GET_CURRENT_USER/GET_USER use it instead of the placeholder |
 | [169](https://github.com/OpenAsar/arrpc/issues/169) | closed | issue | 3.6.0 committed but not published as release | release process not applicable |
+| [166](https://github.com/OpenAsar/arrpc/issues/166) | open | issue | Bridge (Discord client end) doesn't work | bridge payload matches arRPC bridge format; dispatches forwarded |
+| [162](https://github.com/OpenAsar/arrpc/issues/162) | open | issue | genshin impact is not decected on the arrpc serrver (Windows) | case-insensitive variants plus detectable_override.json |
 | [161](https://github.com/OpenAsar/arrpc/issues/161) | open | PR | Fixed server crashing upon receiving an invalid payload. | invalid payload handling already present |
 | [160](https://github.com/OpenAsar/arrpc/issues/160) | open | issue | Error: RPC Server crashes upon invalid payload on both IPC and WebSocket | invalid payloads rejected safely (serde), no crash |
 | [159](https://github.com/OpenAsar/arrpc/issues/159) | closed | issue | Usage with third-party servers | arRPC closed fix/bug — dirpc's implementation should be checked |
 | [157](https://github.com/OpenAsar/arrpc/issues/157) | closed | issue | d | arRPC closed fix/bug — dirpc's implementation should be checked |
 | [156](https://github.com/OpenAsar/arrpc/issues/156) | open | issue | Memory leak after running for a long time on Linux | Rust ownership avoids arRPC's JS memory growth |
+| [155](https://github.com/OpenAsar/arrpc/issues/155) | open | issue | Connect rpc directly to Vencord | shipped Vencord plugin in plugins/vencord/dirpc.ts (bridge relay + activities); upstream WebRichPresence plugin also works |
 | [148](https://github.com/OpenAsar/arrpc/issues/148) | open | PR | README.md correction | README correction not applicable |
 | [142](https://github.com/OpenAsar/arrpc/issues/142) | open | issue | Process scan on Windows leaks process handles leading to a memory leak | Windows handle leak not applicable (sysinfo/Rust) |
 | [140](https://github.com/OpenAsar/arrpc/issues/140) | open | PR | detectable.json: minor fixes | Discord's DB fetched at runtime with ETag caching |
+| [139](https://github.com/OpenAsar/arrpc/issues/139) | closed | PR | detectable.json: detect 'half-life 2' on linux systems | platform suffix/slug variants detect Linux entries |
 | [137](https://github.com/OpenAsar/arrpc/issues/137) | closed | issue | import DetectableDB from "./detectable.json" assert { type: "json" }; | redb/FST database is built at runtime by dirpc |
+| [135](https://github.com/OpenAsar/arrpc/issues/135) | open | issue | Arrpc doesn't works using the bridge mod code due to app asset fetch error | activity application_id forwarded unchanged for asset lookups |
 | [133](https://github.com/OpenAsar/arrpc/issues/133) | open | PR | feat(process/scanner): offload scanning to a worker thread | process scan offloaded (spawn_blocking + dispatcher workers) |
-| [131](https://github.com/OpenAsar/arrpc/issues/131) | open | issue | Add missing x64 identifier (fixes Day of Infamy) | all 64-bit identifier suffixes already stripped |
+| [131](https://github.com/OpenAsar/arrpc/issues/131) | open | issue | Add missing x64 identifier (fixes Day of Infamy) | 64-bit suffix stripping covers x64/_64/.x64 identifiers |
 | [130](https://github.com/OpenAsar/arrpc/issues/130) | open | PR | feat(process): Pull the database at runtime | runtime detectable DB fetch with ETag/304 caching |
 | [126](https://github.com/OpenAsar/arrpc/issues/126) | open | PR | Update detectable.json | Discoverable DB fetched at runtime, no bundled JSON to update |
 | [123](https://github.com/OpenAsar/arrpc/issues/123) | open | PR | Cache the DetectableDB scan results | cached detectable DB + FST in redb |
@@ -149,17 +152,14 @@ Status meanings:
 | [3](https://github.com/OpenAsar/arrpc/issues/3) | closed | issue | add INVITE_BROWSER support | arRPC closed fix/bug — dirpc's implementation should be checked |
 | [2](https://github.com/OpenAsar/arrpc/issues/2) | closed | issue | bridge: implement catchup | arRPC closed fix/bug — dirpc's implementation should be checked |
 
-## Needs triage (12)
+## Needs triage (9)
 
 | # | arRPC state | type | title | dirpc note |
 |---:|---|---|---|---|
-| [172](https://github.com/OpenAsar/arrpc/issues/172) | open | issue | [Feature Request] Real User Information | user report — reproduce against dirpc before deciding |
 | [164](https://github.com/OpenAsar/arrpc/issues/164) | open | issue | Error while start | user report — reproduce against dirpc before deciding |
-| [162](https://github.com/OpenAsar/arrpc/issues/162) | open | issue | genshin impact is not decected on the arrpc serrver (Windows) | user report — reproduce against dirpc before deciding |
 | [158](https://github.com/OpenAsar/arrpc/issues/158) | open | issue | Error: "Unhandled promise rejection" | user report — reproduce against dirpc before deciding |
 | [149](https://github.com/OpenAsar/arrpc/issues/149) | open | issue | vencord plugin issue | user report — reproduce against dirpc before deciding |
 | [147](https://github.com/OpenAsar/arrpc/issues/147) | open | issue | vencord | user report — reproduce against dirpc before deciding |
-| [125](https://github.com/OpenAsar/arrpc/issues/125) | open | issue | Assetto Corsa Competizione is being recognized as both ACC and Assassin's Creed: Rogue | user report — reproduce against dirpc before deciding |
 | [122](https://github.com/OpenAsar/arrpc/issues/122) | open | issue | GUIDE: Connecting Flatpak Apps to the native arRPC's Discord Rich Presence integration | user report — reproduce against dirpc before deciding |
 | [118](https://github.com/OpenAsar/arrpc/issues/118) | open | issue | doesnt work | user report — reproduce against dirpc before deciding |
 | [115](https://github.com/OpenAsar/arrpc/issues/115) | open | issue | Programs that aren't supposed to show in Discord RPC are reported | user report — reproduce against dirpc before deciding |

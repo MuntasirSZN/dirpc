@@ -1,28 +1,45 @@
 # dirpc
 
-Experimental performance-oriented Rust rewrite of [arRPC](https://github.com/OpenAsar/arrpc).
+An open implementation of Discord's local RPC servers, in Rust. A rewrite of
+[arRPC](https://github.com/OpenAsar/arrpc) — drop-in compatible, faster.
 
-## Transports
+Apps with Discord RPC talk to dirpc as if it were Discord itself, and dirpc
+shows their Rich Presence in clients that normally can't, like Discord Web,
+Vesktop, and Webcord.
 
-- WebSocket RPC server on ports 6463–6472, with both `encoding=json` and
-  `encoding=etf` (erlpack / Erlang External Term Format).
-- Discord IPC (`discord-ipc-*` Unix sockets or Windows named pipes), JSON as in
-  arRPC.
-- Bridge WebSocket for Discord web plugins (Vencord, etc.).
-- Process scanning using Discord's detectable-app list.
+## Usage
 
-Custom applications can be added by placing a JSON array of detectable entries
-(the same shape as Discord's `/applications/detectable` response) at
-`$XDG_CACHE_HOME/dirpc/detectable_override.json`. Entries with an existing
-application id replace the fetched entry; new ids are appended. Overrides are
-applied on startup and on each weekly refresh.
+### Server
 
-arRPC's README lists an unchecked "HTTP server" feature. In arRPC that is only
-Node's `http.createServer()` used as the host for WebSocket upgrades — there is
-no separate HTTP RPC protocol. dirpc serves the same role directly with a
-`compio::net::TcpListener`, so that box is covered.
+Run `cargo run --release` (or your built `dirpc` binary).
 
-For running at login/Linux background, an example systemd user unit is in
-[`docs/systemd/dirpc.service`](docs/systemd/dirpc.service) (`systemctl --user enable --now dirpc`).
+### Web
 
-Parity with arRPC's issue backlog is tracked in [`docs/ARRPC_ISSUES.md`](docs/ARRPC_ISSUES.md).
+1. Start dirpc.
+2. With Discord open, paste the contents of
+   [`examples/bridge_mod.js`](examples/bridge_mod.js) into the console
+   (Ctrl+Shift+I). Vesktop and Webcord work the same way.
+
+### Vencord
+
+1. Start dirpc.
+2. Copy [`plugins/vencord/dirpc.ts`](plugins/vencord/dirpc.ts) to
+   `src/userplugins/dirpc.ts` in your Vencord checkout, rebuild, and enable
+   **dirpc (full RPC bridge)**.
+
+Then use apps with Discord RPC as normal.
+
+## Supported
+
+- [x] WebSocket (JSON + ETF) and HTTP RPC
+- [x] IPC
+- [x] Process scanning (custom games via `detectable_override.json`)
+- [x] Full current RPC command set
+
+Background service examples are in [`docs/systemd/`](docs/systemd/dirpc.service)
+and [`docs/launchd/`](docs/launchd/com.muntasir.dirpc.plist). Parity with
+arRPC's issue backlog is tracked in [`docs/ARRPC_ISSUES.md`](docs/ARRPC_ISSUES.md).
+
+## License
+
+LGPL-3.0-or-later; see [`LICENSE`](LICENSE).
