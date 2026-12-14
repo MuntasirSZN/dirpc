@@ -271,3 +271,109 @@ async fn test_authenticate_twice_is_rejected() {
     assert_eq!(v["data"]["message"], "Already authenticated");
     assert_eq!(v["nonce"], "a2");
 }
+
+#[compio::test]
+#[cfg(not(miri))]
+async fn test_authorize_rpc_token_relayed_to_bridge() {
+    let (state, _rx) = ServerState::new();
+    let state = Arc::new(state);
+    state.bridge_client_connected();
+
+    let (req_tx, req_rx) = futures_channel::oneshot::channel::<Value>();
+    let bridge_state = state.clone();
+    let mut bridge_rx = state.dispatch_tx.new_receiver();
+    let _bridge_task = compio::runtime::spawn(async move {
+        let request = bridge_rx.recv().await.expect("relayed request");
+        let request: Value = serde_json::from_str(&request).unwrap();
+        let nonce = request["nonce"].clone();
+        let _ = req_tx.send(request);
+        bridge_state
+            .handle_bridge_message(json!({
+                "cmd": "AUTHORIZE",
+                "data": {"code": "code42"},
+                "nonce": nonce,
+            }))
+            .await;
+    });
+
+    let msg = RpcMessage {
+        cmd: "AUTHORIZE".into(),
+        args: Some(json!({"client_id": "cid", "rpc_token": "tok123", "scopes": ["rpc"]})),
+        nonce: Some("a1".into()),
+        ..Default::default()
+    };
+    let resp = state.handle_message(1, "cid", &msg).await.unwrap();
+    let v: Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(v["data"]["code"], "code42");
+    assert_eq!(v["nonce"], "a1");
+
+    let request = req_rx.await.unwrap();
+    assert_eq!(request["args"]["rpc_token"], "tok123");
+    assert_eq!(request["args"]["client_id"], "cid");
+}
+
+#[compio::test]
+#[cfg(not(miri))]
+async fn test_guest_rpc_token_flow() {
+    let (state, _rx) = ServerState::new();
+    let state = Arc::new(state);
+
+    // rpc_token without a guest username cannot be validated standalone.
+    let no_guest = RpcMessage {
+        cmd: "AUTHORIZE".into(),
+        args: Some(json!({"client_id": "cid", "rpc_token": "tok123"})),
+        nonce: Some("g0".into()),
+        ..Default::default()
+    };
+    let resp = state.handle_message(1, "cid", &no_guest).await.unwrap();
+    let v: Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(v["data"]["code"], 4006);
+
+    // rpc_token + guest username issues a guest code.
+    let authorize = RpcMessage {
+        cmd: "AUTHORIZE".into(),
+        args: Some(json!({
+            "client_id": "cid",
+            "rpc_token": "tok123",
+            "username": "Guest42",
+            "scopes": ["rpc", "identify"]
+        })),
+        nonce: Some("g1".into()),
+        ..Default::default()
+    };
+    let resp = state.handle_message(1, "cid", &authorize).await.unwrap();
+    let v: Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(v["data"]["code"], "dirpc-guest");
+    assert_eq!(v["nonce"], "g1");
+
+    // AUTHENTICATE completes the guest login.
+    let authenticate = RpcMessage {
+        cmd: "AUTHENTICATE".into(),
+        args: Some(json!({})),
+        nonce: Some("g2".into()),
+        ..Default::default()
+    };
+    let resp = state.handle_message(1, "cid", &authenticate).await.unwrap();
+    let v: Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(v["data"]["user"]["username"], "Guest42");
+    assert!(!v["data"]["user"]["id"].as_str().unwrap().is_empty());
+    assert_eq!(v["data"]["scopes"][0], "rpc");
+    assert_eq!(v["data"]["application"]["id"], "cid");
+
+    // The guest is this socket's current user only.
+    let me = RpcMessage {
+        cmd: "GET_CURRENT_USER".into(),
+        ..Default::default()
+    };
+    let resp = state.handle_message(1, "cid", &me).await.unwrap();
+    let v: Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(v["data"]["username"], "Guest42");
+    let resp = state.handle_message(2, "cid", &me).await.unwrap();
+    let v: Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(v["data"]["username"], "arrpc");
+
+    // A second AUTHENTICATE is rejected like any authenticated socket.
+    let resp = state.handle_message(1, "cid", &authenticate).await.unwrap();
+    let v: Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(v["data"]["code"], 4002);
+}

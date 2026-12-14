@@ -48,6 +48,9 @@ pub struct ServerState {
     voice_settings_store: Mutex<Value>,
     /// socket_id → authenticated user id, set by a successful `AUTHENTICATE`.
     authenticated: Mutex<StdHashMap<u64, String>>,
+    /// socket_id → pending guest identity + scopes from an `rpc_token`
+    /// AUTHORIZE with a guest username, consumed by `AUTHENTICATE`.
+    guest_users: Mutex<StdHashMap<u64, (Value, Vec<String>)>>,
     /// Real logged-in user published by a bridge client (`DIRPC_HELLO`), if
     /// any. Replaces the fake `READY_PAYLOAD` user for `READY` /
     /// `GET_CURRENT_USER` / `GET_USER`.
@@ -107,11 +110,16 @@ fn subscription_args_valid(evt: &str, args: Option<&Value>) -> bool {
 }
 
 /// True when every key in a subscription's args equals the dispatch data.
+/// `GUILD_STATUS` nests the id (`data.guild.id` vs the `guild_id` arg).
 fn args_match(args: &Value, data: &Value) -> bool {
     match args.as_object() {
-        Some(fields) => fields
-            .iter()
-            .all(|(key, expected)| data.get(key) == Some(expected)),
+        Some(fields) => fields.iter().all(|(key, expected)| {
+            if key == "guild_id" && data.get("guild_id").is_none() {
+                data.get("guild").and_then(|guild| guild.get("id")) == Some(expected)
+            } else {
+                data.get(key) == Some(expected)
+            }
+        }),
         None => true,
     }
 }
@@ -151,6 +159,7 @@ impl ServerState {
                 subscriptions: Mutex::new(StdHashMap::new()),
                 voice_settings_store: Mutex::new(default_voice_settings()),
                 authenticated: Mutex::new(StdHashMap::new()),
+                guest_users: Mutex::new(StdHashMap::new()),
                 bridge_user: Mutex::new(None),
                 bridge_clients: Atomic::new(0),
                 bridge_pending: Mutex::new(StdHashMap::new()),
@@ -242,6 +251,18 @@ impl ServerState {
 
     pub fn bridge_connected(&self) -> bool {
         self.bridge_clients.load(Ordering::Relaxed) > 0
+    }
+
+    /// Pending guest identity for a socket from an `rpc_token` AUTHORIZE.
+    pub(crate) fn guest_session(&self, socket_id: u64) -> Option<(Value, Vec<String>)> {
+        self.guest_users
+            .lock()
+            .ok()
+            .and_then(|guests| guests.get(&socket_id).cloned())
+    }
+
+    pub(crate) fn guest_user_for(&self, socket_id: u64) -> Option<Value> {
+        self.guest_session(socket_id).map(|(user, _)| user)
     }
 
     /// The effective current user: the real one a bridge client published,
@@ -409,6 +430,9 @@ impl ServerState {
         }
         if let Ok(mut authed) = self.authenticated.lock() {
             authed.remove(&socket_id);
+        }
+        if let Ok(mut guests) = self.guest_users.lock() {
+            guests.remove(&socket_id);
         }
         self.sockets.pin().remove(&socket_id);
         let _ = self.activity_tx.try_broadcast(ActivityEvent {

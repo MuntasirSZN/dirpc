@@ -33,6 +33,7 @@ pub(crate) const DISCORD_RPC_COMMANDS: &[&str] = &[
     "SET_ACTIVITY",
     "SEND_ACTIVITY_JOIN_INVITE",
     "CLOSE_ACTIVITY_JOIN_REQUEST",
+    "CLOSE_ACTIVITY_REQUEST",
     "ACTIVITY_INVITE_USER",
     "ACCEPT_ACTIVITY_INVITE",
     "OPEN_INVITE_DIALOG",
@@ -141,6 +142,7 @@ pub(crate) const DISCORD_RPC_COMMANDS: &[&str] = &[
 /// Dispatch events a client may `SUBSCRIBE` to (Discord's event enum).
 pub(crate) const RPC_DISPATCH_EVENTS: &[&str] = &[
     "CURRENT_GUILD_MEMBER_UPDATE",
+    "CURRENT_USER_UPDATE",
     "GUILD_STATUS",
     "GUILD_CREATE",
     "CHANNEL_CREATE",

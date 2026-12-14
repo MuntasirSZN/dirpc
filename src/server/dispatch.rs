@@ -128,13 +128,17 @@ impl ServerState {
 
             "GET_CURRENT_USER" => serde_json::to_string(&json!({
                 "cmd": msg.cmd,
-                "data": self.current_user(),
+                "data": self
+                    .guest_user_for(socket_id)
+                    .unwrap_or_else(|| self.current_user()),
                 "nonce": msg.nonce,
             }))
             .ok(),
 
             "GET_USER" => {
-                let me = self.current_user();
+                let me = self
+                    .guest_user_for(socket_id)
+                    .unwrap_or_else(|| self.current_user());
                 let requested = msg
                     .args
                     .as_ref()
@@ -163,7 +167,9 @@ impl ServerState {
                 }
             }
 
-            "SEND_ACTIVITY_JOIN_INVITE" | "CLOSE_ACTIVITY_JOIN_REQUEST" => {
+            "SEND_ACTIVITY_JOIN_INVITE"
+            | "CLOSE_ACTIVITY_JOIN_REQUEST"
+            | "CLOSE_ACTIVITY_REQUEST" => {
                 self.forward_dispatch(json!({
                     "cmd": msg.cmd,
                     "data": msg.args.clone().unwrap_or(Value::Null),

@@ -29,7 +29,10 @@ const rpcManager = lazyWebpack(filters.byCode(".APPLICATION_RPC("));
 const UserStore = findByPropsLazy("getCurrentUser", "getUser");
 const GuildStore = findByPropsLazy("getGuild", "getGuilds");
 const ChannelStore = findByPropsLazy("getChannel", "getChannelsForGuild");
-const SelectedChannelStore = findByPropsLazy("getChannelId", "getVoiceChannelId");
+const SelectedChannelStore = findByPropsLazy(
+  "getChannelId",
+  "getVoiceChannelId",
+);
 const RelationshipStore = findByPropsLazy("getRelationships", "getType");
 const GuildMemberStore = findByPropsLazy("getMember", "getSelfMember");
 const VoiceActions = findByPropsLazy("selectVoiceChannel");
@@ -37,13 +40,17 @@ const VideoStore = findByPropsLazy("isVideoEnabled");
 const VideoActions = findByPropsLazy("setVideoEnabled");
 const ChannelActions = findByPropsLazy("selectChannel");
 // MediaEngineStore: read-side voice settings; Actions: the voice setters.
-const MediaEngineStore = findByPropsLazy("getInputDevices", "getOutputDevices", "getSettings");
+const MediaEngineStore = findByPropsLazy(
+  "getInputDevices",
+  "getOutputDevices",
+  "getSettings",
+);
 const MediaEngineActions = findByPropsLazy(
-    "setInputVolume",
-    "setOutputVolume",
-    "setLocalVolume",
-    "toggleLocalMute",
-    "setMode",
+  "setInputVolume",
+  "setOutputVolume",
+  "setLocalVolume",
+  "toggleLocalMute",
+  "setMode",
 );
 const RestAPI = findByPropsLazy("get", "post", "del");
 // OAuth2 consent modal opener (openOAuth2Modal), used by AUTHORIZE.
@@ -126,7 +133,11 @@ function serializeRole(r: any) {
     id: r.id,
     name: r.name,
     color: r.color,
-    colors: r.colors ?? { primary_color: r.color, secondary_color: null, tertiary_color: null },
+    colors: r.colors ?? {
+      primary_color: r.color,
+      secondary_color: null,
+      tertiary_color: null,
+    },
     hoist: r.hoist,
     position: r.position,
     // Permission bitfields are bigints in the store; RPC sends a string.
@@ -167,7 +178,10 @@ function serializeVoiceSettings() {
       auto_threshold: options.autoThreshold,
       threshold: options.threshold,
       // Stored as [type, code] pairs; RPC uses objects.
-      shortcut: (options.shortcut ?? []).map(([type, code]: any) => ({ type, code })),
+      shortcut: (options.shortcut ?? []).map(([type, code]: any) => ({
+        type,
+        code,
+      })),
       delay: options.delay,
     },
     automatic_gain_control: settings.automaticGainControl,
@@ -180,7 +194,8 @@ function serializeVoiceSettings() {
   };
 }
 
-const rpcError = (code: number, message: string) => Object.assign(new Error(message), { code });
+const rpcError = (code: number, message: string) =>
+  Object.assign(new Error(message), { code });
 const notAuthed = () => rpcError(4006, "Not authenticated or invalid scope");
 
 function locationContext() {
@@ -273,7 +288,9 @@ function openOAuthModal(props: any): Promise<string> {
         responseType: props.responseType,
         scopes: props.scopes,
         hasApplication: !!props.application,
-        redirectUri: props.redirectUri ? String(props.redirectUri).slice(0, 80) : null,
+        redirectUri: props.redirectUri
+          ? String(props.redirectUri).slice(0, 80)
+          : null,
       });
       opener?.(
         {
@@ -365,7 +382,9 @@ function serializeEmbed(embed: any) {
     description: embed.rawDescription,
     color: embed.color,
     timestamp:
-      embed.timestamp instanceof Date ? embed.timestamp.toISOString() : undefined,
+      embed.timestamp instanceof Date
+        ? embed.timestamp.toISOString()
+        : undefined,
     flags: embed.flags,
     content_scan_version: embed.contentScanVersion,
     fields: (embed.fields ?? []).map((f: any) => ({
@@ -463,7 +482,11 @@ function serializeComponent(component: any): any {
         default_values: component.defaultValues,
       };
     case kinds.TEXT_DISPLAY:
-      return { type: component.type, id: component.id, content: component.content };
+      return {
+        type: component.type,
+        id: component.id,
+        content: component.content,
+      };
     case kinds.THUMBNAIL:
       return {
         type: component.type,
@@ -507,11 +530,14 @@ function serializeReactions(reactions: any) {
 function serializePoll(message: any) {
   const { poll, reactions } = message;
   if (poll == null) return undefined;
-  const votes = (reactions ?? []).filter((r: any) => r.count_details?.vote != null);
+  const votes = (reactions ?? []).filter(
+    (r: any) => r.count_details?.vote != null,
+  );
   return {
     question: poll.question,
     answers: poll.answers,
-    expiry: poll.expiry instanceof Date ? poll.expiry.toISOString() : poll.expiry,
+    expiry:
+      poll.expiry instanceof Date ? poll.expiry.toISOString() : poll.expiry,
     allow_multiselect: poll.allow_multiselect,
     layout_type: poll.layout_type,
     results:
@@ -547,24 +573,36 @@ function normalizeAstNode<T>(node: T): T {
   if (node == null || typeof node !== "object") return node;
   const mutable: any = node;
   if (mutable.type === "customEmoji") mutable.type = "emoji";
-  if (mutable.type === "emoji" && typeof mutable.src === "string" && !/^http/.test(mutable.src)) {
+  if (
+    mutable.type === "emoji" &&
+    typeof mutable.src === "string" &&
+    !/^http/.test(mutable.src)
+  ) {
     try {
       mutable.src = `${location.protocol}//${location.host}${mutable.src.charAt(0) === "/" ? "" : "/"}${mutable.src}`;
     } catch {}
   }
-  if (Array.isArray(mutable.content)) mutable.content = mutable.content.map(normalizeAstNode);
+  if (Array.isArray(mutable.content))
+    mutable.content = mutable.content.map(normalizeAstNode);
   return mutable;
 }
 
 // RPC message shape.
 function serializeMessage(m: any) {
-  const channel = m.channel_id ? ChannelStore?.getChannel?.(m.channel_id) : undefined;
+  const channel = m.channel_id
+    ? ChannelStore?.getChannel?.(m.channel_id)
+    : undefined;
   const member = GuildMemberStore?.getMember?.(channel?.guild_id, m.author?.id);
-  const contentParsed =
+  const parsedAst =
     m.content != null
-      ? (MarkdownParser?.parseToAST?.(m.content, true, { channelId: m.channel_id }) ?? []).map(
-          normalizeAstNode,
-        )
+      ? MarkdownParser?.parseToAST?.(m.content, true, {
+          channelId: m.channel_id,
+        })
+      : null;
+  const contentParsed = Array.isArray(parsedAst)
+    ? parsedAst.map(normalizeAstNode)
+    : Array.isArray(parsedAst?.children)
+      ? parsedAst.children.map(normalizeAstNode)
       : [];
   return {
     id: m.id,
@@ -572,7 +610,8 @@ function serializeMessage(m: any) {
     guild_id: channel?.guild_id,
     author: serializeUser(m.author),
     content: m.content,
-    timestamp: m.timestamp instanceof Date ? m.timestamp.toISOString() : m.timestamp,
+    timestamp:
+      m.timestamp instanceof Date ? m.timestamp.toISOString() : m.timestamp,
     edited_timestamp: m.editedTimestamp
       ? new Date(m.editedTimestamp).toISOString()
       : null,
@@ -586,11 +625,18 @@ function serializeMessage(m: any) {
     mention_channels: m.mentionChannels,
     attachments: m.attachments,
     embeds: (m.embeds ?? []).flatMap((embed: any) => {
-      const extra = (embed.images ?? []).filter((img: any) => img !== embed.image);
+      const extra = (embed.images ?? []).filter(
+        (img: any) => img !== embed.image,
+      );
       return [
         serializeEmbed(embed),
         ...extra.map((img: any) =>
-          serializeEmbed({ id: embed.id, type: EmbedTypes?.RICH, url: embed.url, image: img }),
+          serializeEmbed({
+            id: embed.id,
+            type: EmbedTypes?.RICH,
+            url: embed.url,
+            image: img,
+          }),
         ),
       ];
     }),
@@ -627,7 +673,8 @@ function serializeMessage(m: any) {
 }
 
 function applyLocalUserVoice(userId: string, args: any) {
-  if (args?.volume != null) MediaEngineActions?.setLocalVolume?.(userId, args.volume);
+  if (args?.volume != null)
+    MediaEngineActions?.setLocalVolume?.(userId, args.volume);
   if (args?.mute != null) {
     const current = MediaEngineStore?.isLocalMute?.(userId);
     if ((current && !args.mute) || (!current && args.mute))
@@ -640,7 +687,9 @@ function serializeVoiceState(guildId: string, channelId: string, vs: any) {
   if (!user) throw rpcError(4010, `Invalid user id: ${vs.userId}`);
   // getName() differs between store backends, so derive the nick from the
   // member record directly.
-  const member = guildId ? GuildMemberStore?.getMember?.(guildId, user.id) : null;
+  const member = guildId
+    ? GuildMemberStore?.getMember?.(guildId, user.id)
+    : null;
   const nick = member?.nick ?? user.globalName ?? user.username;
   return {
     nick,
@@ -671,7 +720,8 @@ function listOf(x: any): any[] {
 
 function selectedVoiceChannelId(): string | undefined {
   return (
-    SelectedChannelStore?.getVoiceChannelId?.() ?? SelectedChannelStore?.getChannelId?.()
+    SelectedChannelStore?.getVoiceChannelId?.() ??
+    SelectedChannelStore?.getChannelId?.()
   );
 }
 
@@ -688,9 +738,14 @@ async function fetchChannelData(channel: any) {
   };
   if (channel.guild_id) {
     try {
-      await MessageActions?.fetchMessages?.({ channelId: channel.id, limit: 30 });
+      await MessageActions?.fetchMessages?.({
+        channelId: channel.id,
+        limit: 30,
+      });
     } catch {}
-    result.messages = (MessageStore?.getMessages?.(channel.id)?.toArray?.() ?? [])
+    result.messages = (
+      MessageStore?.getMessages?.(channel.id)?.toArray?.() ?? []
+    )
       .slice(-30)
       .map(serializeMessage);
     result.voice_states = Object.values(
@@ -719,7 +774,11 @@ function clientVoiceSettings() {
   };
 }
 
-async function handleCommand(cmd: string, args: any, clientId: string): Promise<any> {
+async function handleCommand(
+  cmd: string,
+  args: any,
+  clientId: string,
+): Promise<any> {
   switch (cmd) {
     case "GET_CURRENT_USER": {
       const me = serializeUser(UserStore?.getCurrentUser?.());
@@ -748,15 +807,21 @@ async function handleCommand(cmd: string, args: any, clientId: string): Promise<
       );
       return {
         guilds: entries.map((entry: any) => {
-          const guild = typeof entry === "string" ? GuildStore.getGuild(entry) : entry;
-          return { id: guild.id, name: guild.name, icon_url: guildIconUrl(guild) };
+          const guild =
+            typeof entry === "string" ? GuildStore.getGuild(entry) : entry;
+          return {
+            id: guild.id,
+            name: guild.name,
+            icon_url: guildIconUrl(guild),
+          };
         }),
       };
     }
     case "GET_CHANNEL": {
       // Discord: full channel + last 30 messages + voice states.
       const channel = ChannelStore?.getChannel?.(args?.channel_id);
-      if (!channel) throw rpcError(4005, `Invalid channel id: ${args?.channel_id}`);
+      if (!channel)
+        throw rpcError(4005, `Invalid channel id: ${args?.channel_id}`);
       return fetchChannelData(channel);
     }
     case "GET_CHANNELS": {
@@ -767,9 +832,9 @@ async function handleCommand(cmd: string, args: any, clientId: string): Promise<
         throw rpcError(4003, `Invalid guild id: ${guildId}`);
       const guildIds = guildId
         ? [guildId]
-        : listOf(GuildStore?.getGuildsArray?.() ?? GuildStore?.getGuilds?.() ?? []).map(
-            (g: any) => (typeof g === "string" ? g : g.id),
-          );
+        : listOf(
+            GuildStore?.getGuildsArray?.() ?? GuildStore?.getGuilds?.() ?? [],
+          ).map((g: any) => (typeof g === "string" ? g : g.id));
       const channels: any[] = [];
       const seen = new Set<string>();
       // getChannelsForGuild's shape varies (grouped object/Map of
@@ -778,7 +843,7 @@ async function handleCommand(cmd: string, args: any, clientId: string): Promise<
       const collect = (value: any, guildId2: string): void => {
         if (value == null) return;
         if (value instanceof Map || value instanceof Set) {
-            value.forEach((v) => collect(v, guildId2));
+          value.forEach((v) => collect(v, guildId2));
           return;
         }
         if (Array.isArray(value)) {
@@ -786,14 +851,19 @@ async function handleCommand(cmd: string, args: any, clientId: string): Promise<
           return;
         }
         if (typeof value !== "object") return;
-        if (value.id != null && value.type !== undefined && value.name != null) {
+        if (
+          value.id != null &&
+          value.type !== undefined &&
+          value.name != null
+        ) {
           const gid = value.guild_id ?? value.guildId;
           if ((!gid || gid === guildId2) && !seen.has(value.id)) {
             seen.add(value.id);
             channels.push({ id: value.id, name: value.name, type: value.type });
           }
         }
-        if (Array.isArray(value.channels)) value.channels.forEach((v: any) => collect(v, guildId2));
+        if (Array.isArray(value.channels))
+          value.channels.forEach((v: any) => collect(v, guildId2));
         else if ("channel" in value) collect(value.channel, guildId2);
       };
       let lastGroupedShape: any = null;
@@ -805,7 +875,10 @@ async function handleCommand(cmd: string, args: any, clientId: string): Promise<
             ctor: grouped?.constructor?.name ?? typeof grouped,
             isMap: grouped instanceof Map,
             isArray: Array.isArray(grouped),
-            keys: grouped instanceof Map ? [...grouped.keys()].slice(0, 3) : Object.keys(grouped).slice(0, 3),
+            keys:
+              grouped instanceof Map
+                ? [...grouped.keys()].slice(0, 3)
+                : Object.keys(grouped).slice(0, 3),
           };
         }
         collect(grouped, id);
@@ -868,17 +941,22 @@ async function handleCommand(cmd: string, args: any, clientId: string): Promise<
       // change, then return the resulting settings.
       const a = args ?? {};
       if (a.input) {
-        if (a.input.device_id != null) MediaEngineActions?.setInputDevice?.(a.input.device_id);
-        if (a.input.volume != null) MediaEngineActions?.setInputVolume?.(a.input.volume);
+        if (a.input.device_id != null)
+          MediaEngineActions?.setInputDevice?.(a.input.device_id);
+        if (a.input.volume != null)
+          MediaEngineActions?.setInputVolume?.(a.input.volume);
       }
       if (a.output) {
-        if (a.output.device_id != null) MediaEngineActions?.setOutputDevice?.(a.output.device_id);
-        if (a.output.volume != null) MediaEngineActions?.setOutputVolume?.(a.output.volume);
+        if (a.output.device_id != null)
+          MediaEngineActions?.setOutputDevice?.(a.output.device_id);
+        if (a.output.volume != null)
+          MediaEngineActions?.setOutputVolume?.(a.output.volume);
       }
       if (a.mode) {
         const mode = a.mode.type ?? MediaEngineStore?.getMode?.();
         const options = { ...(MediaEngineStore?.getModeOptions?.() ?? {}) };
-        if (a.mode.auto_threshold != null) options.autoThreshold = a.mode.auto_threshold;
+        if (a.mode.auto_threshold != null)
+          options.autoThreshold = a.mode.auto_threshold;
         if (a.mode.threshold != null) options.threshold = a.mode.threshold;
         if (a.mode.shortcut != null)
           options.shortcut = a.mode.shortcut.map((s: any) => [s.type, s.code]);
@@ -892,7 +970,8 @@ async function handleCommand(cmd: string, args: any, clientId: string): Promise<
       if (a.noise_suppression != null)
         MediaEngineActions?.setNoiseSuppression?.(a.noise_suppression);
       if (a.qos != null) MediaEngineActions?.setQoS?.(a.qos);
-      if (a.silence_warning != null) MediaEngineActions?.setSilenceWarning?.(a.silence_warning);
+      if (a.silence_warning != null)
+        MediaEngineActions?.setSilenceWarning?.(a.silence_warning);
       if (a.deaf != null && MediaEngineStore?.isSelfDeaf?.() !== a.deaf)
         MediaEngineActions?.toggleSelfDeaf?.();
       if (a.mute != null && MediaEngineStore?.isSelfMute?.() !== a.mute)
@@ -910,13 +989,20 @@ async function handleCommand(cmd: string, args: any, clientId: string): Promise<
         // Discord parses this string with its shortcut codec.
         if (inputMode.shortcut != null) {
           const pairs = ShortcutUtils?.OH?.(inputMode.shortcut);
-          if (pairs) options.shortcut = pairs.map(([type, code]: any) => [type, code]);
+          if (pairs)
+            options.shortcut = pairs.map(([type, code]: any) => [type, code]);
         }
         MediaEngineActions?.setMode?.(inputMode.type, options);
       }
-      if (args?.self_mute != null && MediaEngineStore?.isSelfMute?.() !== args.self_mute)
+      if (
+        args?.self_mute != null &&
+        MediaEngineStore?.isSelfMute?.() !== args.self_mute
+      )
         MediaEngineActions?.toggleSelfMute?.();
-      if (args?.self_deaf != null && MediaEngineStore?.isSelfDeaf?.() !== args.self_deaf)
+      if (
+        args?.self_deaf != null &&
+        MediaEngineStore?.isSelfDeaf?.() !== args.self_deaf
+      )
         MediaEngineActions?.toggleSelfDeaf?.();
       publishDispatch("CLIENT_VOICE_SETTINGS_UPDATE", clientVoiceSettings());
       return undefined;
@@ -925,15 +1011,17 @@ async function handleCommand(cmd: string, args: any, clientId: string): Promise<
       return { locale: LocaleStore?.getLocale?.() ?? navigator.language };
     case "PUSH_TO_TALK": {
       // Discord: only acts in push-to-talk mode; forces the audio input.
-      if (typeof args?.active !== "boolean") throw rpcError(4000, "Invalid payload");
+      if (typeof args?.active !== "boolean")
+        throw rpcError(4000, "Invalid payload");
       if (MediaEngineStore?.getMode?.() === "PUSH_TO_TALK") {
         FluxDispatcher.dispatch({
           type: "PUSH_TO_TALK_STATE_CHANGE",
           isActive: args.active,
           isPriority: false,
         });
-        MediaEngineStore?.getMediaEngine?.()?.eachConnection?.((connection: any) =>
-          connection?.setForceAudioInput?.(args.active, false, false),
+        MediaEngineStore?.getMediaEngine?.()?.eachConnection?.(
+          (connection: any) =>
+            connection?.setForceAudioInput?.(args.active, false, false),
         );
       }
       return undefined;
@@ -953,7 +1041,9 @@ async function handleCommand(cmd: string, args: any, clientId: string): Promise<
       const bytes = new Uint8Array(await blob.arrayBuffer());
       let binary = "";
       for (const byte of bytes) binary += String.fromCharCode(byte);
-      return { data_url: `data:${blob.type || "image/png"};base64,${btoa(binary)}` };
+      return {
+        data_url: `data:${blob.type || "image/png"};base64,${btoa(binary)}`,
+      };
     }
     case "SHARE_LINK":
     case "SHARE_CONTENT":
@@ -962,7 +1052,8 @@ async function handleCommand(cmd: string, args: any, clientId: string): Promise<
       throw rpcError(4002, "This application cannot access this API");
     case "OPEN_INVITE": {
       const code = args?.code;
-      if (typeof code !== "string" || !code) throw rpcError(4000, "Invalid payload");
+      if (typeof code !== "string" || !code)
+        throw rpcError(4000, "Invalid payload");
       const { body } = await RestAPI.get({
         url: `/invites/${code}`,
         oldFormErrors: true,
@@ -979,7 +1070,8 @@ async function handleCommand(cmd: string, args: any, clientId: string): Promise<
     }
     case "GET_PROVIDER_ACCESS_TOKEN":
     case "MAYBE_GET_PROVIDER_ACCESS_TOKEN": {
-      if (typeof args?.provider !== "string") throw rpcError(4000, "Invalid payload");
+      if (typeof args?.provider !== "string")
+        throw rpcError(4000, "Invalid payload");
       // Discord restricts provider tokens to allowlisted applications
       // (only Amazon Music today); anything else is unauthorized.
       if (args.provider !== "amazon-music")
@@ -995,7 +1087,10 @@ async function handleCommand(cmd: string, args: any, clientId: string): Promise<
         account.id,
       );
       if (!accessToken)
-        throw rpcError(5000, "Refreshing access token did not return a new access token");
+        throw rpcError(
+          5000,
+          "Refreshing access token did not return a new access token",
+        );
       return { access_token: accessToken };
     }
     // Embedded-app-only commands: a plain RPC socket has no iframe context,
@@ -1039,7 +1134,8 @@ async function handleCommand(cmd: string, args: any, clientId: string): Promise<
     case "SHOW_TOAST": {
       // Discord rate-limits toasts per app; the plugin shows at most what
       // the client toast system accepts and reports shown like Discord.
-      if (typeof args?.message !== "string") throw rpcError(4000, "Invalid payload");
+      if (typeof args?.message !== "string")
+        throw rpcError(4000, "Invalid payload");
       const type =
         args.type === "failure"
           ? (Toasts.Type.FAILURE ?? Toasts.Type.SUCCESS)
@@ -1093,7 +1189,8 @@ async function handleCommand(cmd: string, args: any, clientId: string): Promise<
       if (!userId || !UserStore?.getUser?.(userId) || me?.id === userId)
         throw rpcError(4010, `Invalid user id: ${userId}`);
       const pan = args?.pan;
-      if (pan != null) MediaEngineActions?.setLocalPan?.(userId, pan.left, pan.right);
+      if (pan != null)
+        MediaEngineActions?.setLocalPan?.(userId, pan.left, pan.right);
       applyLocalUserVoice(userId, args);
       return {
         user_id: userId,
@@ -1152,7 +1249,10 @@ async function handleCommand(cmd: string, args: any, clientId: string): Promise<
       const clientId = args?.client_id;
       if (!clientId) throw rpcError(4007, "No client id provided");
       if (args?.response_type === "token")
-        throw rpcError(4002, 'Authorization response_type "token" is not supported');
+        throw rpcError(
+          4002,
+          'Authorization response_type "token" is not supported',
+        );
       const scopes = Array.isArray(args?.scopes)
         ? args.scopes
         : typeof args?.scope === "string"
@@ -1180,8 +1280,11 @@ async function handleCommand(cmd: string, args: any, clientId: string): Promise<
         authDebug({
           stage: "authorize-get",
           authorized: !!body?.authorized,
-          keys: body && typeof body === "object" ? Object.keys(body) : typeof body,
-          redirectUri: body?.redirect_uri ? String(body.redirect_uri).slice(0, 80) : null,
+          keys:
+            body && typeof body === "object" ? Object.keys(body) : typeof body,
+          redirectUri: body?.redirect_uri
+            ? String(body.redirect_uri).slice(0, 80)
+            : null,
         });
         // Discord's authorize response carries the redirect_uri to use when
         // the socket request didn't supply one; omitting it makes the
@@ -1211,12 +1314,14 @@ async function handleCommand(cmd: string, args: any, clientId: string): Promise<
           return code;
         };
 
-        if (promptNone && body?.authorized) {
+        if ((promptNone && body?.authorized) || args?.rpc_token) {
           const res = await RestAPI.post({
             url: "/oauth2/authorize",
             query,
             body: {
               authorize: true,
+              rpc_token: args?.rpc_token || undefined,
+              username: args?.username || undefined,
               guild_id: args?.guild_id,
               channel_id: args?.channel_id,
               permissions: args?.permissions,
@@ -1271,8 +1376,11 @@ async function handleCommand(cmd: string, args: any, clientId: string): Promise<
       });
       authDebug({
         stage: "authenticate-get",
-        keys: body && typeof body === "object" ? Object.keys(body) : typeof body,
-        redirectUri: body?.redirect_uri ? String(body.redirect_uri).slice(0, 80) : null,
+        keys:
+          body && typeof body === "object" ? Object.keys(body) : typeof body,
+        redirectUri: body?.redirect_uri
+          ? String(body.redirect_uri).slice(0, 80)
+          : null,
       });
       const location = await openOAuthModal({
         application: body?.application,
@@ -1390,7 +1498,9 @@ async function handleCommand(cmd: string, args: any, clientId: string): Promise<
     case "GET_ENTITLEMENTS_EMBEDDED": {
       if (!clientId) throw rpcError(4002, "No application.");
       const entitlements = await fetchEntitlements(clientId);
-      return cmd === "GET_ENTITLEMENTS_EMBEDDED" ? { entitlements } : entitlements;
+      return cmd === "GET_ENTITLEMENTS_EMBEDDED"
+        ? { entitlements }
+        : entitlements;
     }
     case "GET_NETWORKING_CONFIG": {
       const endpoint = window.GLOBAL_ENV?.NETWORKING_ENDPOINT;
@@ -1401,13 +1511,27 @@ async function handleCommand(cmd: string, args: any, clientId: string): Promise<
           retries: 3,
           rejectWithError: true,
         }),
-        RestAPI.post({ url: "/networking/token", retries: 3, oldFormErrors: true, rejectWithError: true }),
+        RestAPI.post({
+          url: "/networking/token",
+          retries: 3,
+          oldFormErrors: true,
+          rejectWithError: true,
+        }),
       ]);
-      return { address: addressRes?.body?.address, token: tokenRes?.body?.token };
+      return {
+        address: addressRes?.body?.address,
+        token: tokenRes?.body?.token,
+      };
     }
     case "NETWORKING_CREATE_TOKEN":
-      return (await RestAPI.post({ url: "/networking/token", retries: 1, oldFormErrors: true, rejectWithError: true }))
-        ?.body;
+      return (
+        await RestAPI.post({
+          url: "/networking/token",
+          retries: 1,
+          oldFormErrors: true,
+          rejectWithError: true,
+        })
+      )?.body;
     case "NETWORKING_SYSTEM_METRICS":
     case "NETWORKING_PEER_METRICS":
       // Discord only forwards these to its analytics pipeline.
@@ -1473,6 +1597,7 @@ async function handleCommand(cmd: string, args: any, clientId: string): Promise<
         validatePid: true,
       });
     }
+    case "CLOSE_ACTIVITY_REQUEST":
     case "CLOSE_ACTIVITY_JOIN_REQUEST": {
       const dm = DmChannelStore?.getDMFromUserId?.(args?.user_id);
       if (dm?.id) {
@@ -1513,8 +1638,10 @@ async function handleCommand(cmd: string, args: any, clientId: string): Promise<
       const out: any[] = [];
       const visit = (value: any): void => {
         if (value instanceof Map) value.forEach(visit);
-        else if (Array.isArray(value)) value.forEach((sound) => out.push(serializeSoundboardSound(sound)));
-        else if (value && typeof value === "object") Object.values(value).forEach(visit);
+        else if (Array.isArray(value))
+          value.forEach((sound) => out.push(serializeSoundboardSound(sound)));
+        else if (value && typeof value === "object")
+          Object.values(value).forEach(visit);
       };
       visit(sounds);
       return out;
@@ -1525,7 +1652,8 @@ async function handleCommand(cmd: string, args: any, clientId: string): Promise<
         throw rpcError(4000, "Invalid payload");
       await ensureSoundboardSounds();
       const channelId =
-        SelectedChannelStore?.getVoiceChannelId?.() ?? SelectedChannelStore?.getChannelId?.();
+        SelectedChannelStore?.getVoiceChannelId?.() ??
+        SelectedChannelStore?.getChannelId?.();
       const channel = channelId ? ChannelStore?.getChannel?.(channelId) : null;
       if (!channel) throw rpcError(4005, "Invalid Channel.");
       const sound = SoundboardStore?.getSound?.(guildId, soundId);
@@ -1545,7 +1673,9 @@ async function handleCommand(cmd: string, args: any, clientId: string): Promise<
             sound_id: sound.soundId,
             emoji_id: sound.emojiId,
             emoji_name: sound.emojiName,
-            ...(sound.guildId !== "0" ? { source_guild_id: sound.guildId } : {}),
+            ...(sound.guildId !== "0"
+              ? { source_guild_id: sound.guildId }
+              : {}),
           },
           rejectWithError: true,
         });
@@ -1562,7 +1692,10 @@ async function handleCommand(cmd: string, args: any, clientId: string): Promise<
         });
         throw rpcError(4006, "Invalid Permissions.");
       }
-      FluxDispatcher.dispatch({ type: "SOUNDBOARD_TRACK_USAGE", soundId: sound.soundId });
+      FluxDispatcher.dispatch({
+        type: "SOUNDBOARD_TRACK_USAGE",
+        soundId: sound.soundId,
+      });
       return undefined;
     }
     default:
@@ -1580,7 +1713,9 @@ async function sendActivityInvite(opts: {
 }) {
   if (!opts.clientId) throw rpcError(4002, "No application.");
   if (typeof opts.userId !== "string") throw rpcError(4000, "Invalid payload");
-  const activity = ApplicationActivityStore?.getApplicationActivity?.(opts.clientId);
+  const activity = ApplicationActivityStore?.getApplicationActivity?.(
+    opts.clientId,
+  );
   if (!activity?.secrets?.join)
     throw rpcError(
       5006,
@@ -1599,7 +1734,8 @@ async function sendActivityInvite(opts: {
 }
 
 function serializeSoundboardSound(sound: any) {
-  const { soundId, guildId, emojiId, emojiName, userId, soundPack, ...rest } = sound ?? {};
+  const { soundId, guildId, emojiId, emojiName, userId, soundPack, ...rest } =
+    sound ?? {};
   return {
     ...rest,
     sound_id: soundId,
@@ -1613,7 +1749,11 @@ function serializeSoundboardSound(sound: any) {
 
 async function ensureSoundboardSounds(): Promise<any> {
   const sizeOf = (sounds: any) =>
-    sounds instanceof Map ? sounds.size : sounds && typeof sounds === "object" ? Object.keys(sounds).length : 0;
+    sounds instanceof Map
+      ? sounds.size
+      : sounds && typeof sounds === "object"
+        ? Object.keys(sounds).length
+        : 0;
   let sounds = SoundboardStore?.getSounds?.();
   if (sizeOf(sounds) === 0) {
     FluxDispatcher.dispatch({ type: "SOUNDBOARD_FETCH_DEFAULT_SOUNDS" });
@@ -1687,7 +1827,9 @@ function scheduleReconnect() {
 }
 
 function send(payload: unknown) {
-  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
+  try {
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
+  } catch {}
 }
 
 async function lookupAsset(applicationId: string, key: string): Promise<any> {
@@ -1699,7 +1841,10 @@ async function lookupAsset(applicationId: string, key: string): Promise<any> {
 // - bare names are looked up in the app's asset list and replaced by asset id
 // - prefixed values (mp:, spotify:, ...) pass through unchanged
 // An undefined return means "delete the field".
-const appAssetCache = new Map<string, { byName: Map<string, string>; expires: number }>();
+const appAssetCache = new Map<
+  string,
+  { byName: Map<string, string>; expires: number }
+>();
 const externalAssetCache = new Map<string, string>();
 
 function assetDebug(entry: any) {
@@ -1710,7 +1855,10 @@ function assetDebug(entry: any) {
   } catch {}
 }
 
-async function resolveAssetKey(applicationId: string, value: any): Promise<any> {
+async function resolveAssetKey(
+  applicationId: string,
+  value: any,
+): Promise<any> {
   if (typeof value !== "string" || !value) return value;
   if (/^data:/i.test(value)) return value;
   if (!applicationId) return value;
@@ -1728,7 +1876,12 @@ async function resolveAssetKey(applicationId: string, value: any): Promise<any> 
         const entry = (body ?? []).find((e: any) => e?.url === value);
         path = entry?.external_asset_path;
         if (path) externalAssetCache.set(value, path);
-        assetDebug({ stage: "external", value, result: path ?? null, count: (body ?? []).length });
+        assetDebug({
+          stage: "external",
+          value,
+          result: path ?? null,
+          count: (body ?? []).length,
+        });
       }
       return path ? `mp:${path}` : undefined;
     }
@@ -1743,7 +1896,8 @@ async function resolveAssetKey(applicationId: string, value: any): Promise<any> 
       });
       const byName = new Map<string, string>();
       for (const asset of body ?? []) {
-        if (asset?.name != null && asset?.id != null) byName.set(asset.name, String(asset.id));
+        if (asset?.name != null && asset?.id != null)
+          byName.set(asset.name, String(asset.id));
       }
       cached = { byName, expires: Date.now() + 3600_000 };
       appAssetCache.set(applicationId, cached);
@@ -1778,7 +1932,10 @@ async function lookupApp(applicationId: string): Promise<any> {
 // Activities this plugin has applied, keyed by bridge socketId, so they can
 // be cleared when the bridge (dirpc) goes away. Without this a stopped
 // dirpc leaves the last presence frozen in Discord forever.
-const appliedActivities = new Map<string, { applicationId?: string; pid?: number }>();
+const appliedActivities = new Map<
+  string,
+  { applicationId?: string; pid?: number }
+>();
 
 function clearAppliedActivities() {
   speakingUsers.clear();
@@ -1799,7 +1956,9 @@ function clearAppliedActivities() {
 // Upstream WebRichPresence behavior: render a dirpc activity in this client.
 async function applyActivity(data: any) {
   try {
-    (globalThis as any).__DIRPC_LAST_ACTIVITY__ = JSON.parse(JSON.stringify(data));
+    (globalThis as any).__DIRPC_LAST_ACTIVITY__ = JSON.parse(
+      JSON.stringify(data),
+    );
     const activity = data.activity;
     const socketKey = String(data.socketId ?? "");
     if (activity) {
@@ -1808,9 +1967,16 @@ async function applyActivity(data: any) {
         pid: data.pid,
       });
       const assets = activity.assets;
-      for (const field of ["large_image", "small_image", "invite_cover_image"] as const) {
+      for (const field of [
+        "large_image",
+        "small_image",
+        "invite_cover_image",
+      ] as const) {
         if (assets?.[field]) {
-          const resolved = await resolveAssetKey(activity.application_id, assets[field]);
+          const resolved = await resolveAssetKey(
+            activity.application_id,
+            assets[field],
+          );
           if (resolved === undefined) delete assets[field];
           else assets[field] = resolved;
         }
@@ -1841,7 +2007,11 @@ async function applyActivity(data: any) {
 async function answerQuery(req: any) {
   try {
     // Some handlers (AUTHORIZE) are async.
-    const data = await handleCommand(req.cmd, req.args ?? {}, req.client_id ?? "");
+    const data = await handleCommand(
+      req.cmd,
+      req.args ?? {},
+      req.client_id ?? "",
+    );
     // Void handlers answer with data:null, like Discord.
     send({ cmd: req.cmd, data: data ?? null, nonce: req.nonce });
   } catch (err: any) {
@@ -1955,7 +2125,9 @@ function fromRawMessage(m: any) {
     editedTimestamp: m.edited_timestamp ? new Date(m.edited_timestamp) : null,
     tts: m.tts,
     mentionEveryone: m.mention_everyone,
-    mentions: (m.mentions ?? []).map((u: any) => (typeof u === "string" ? u : u.id)),
+    mentions: (m.mentions ?? []).map((u: any) =>
+      typeof u === "string" ? u : u.id,
+    ),
     mentionRoles: m.mention_roles,
     mentionChannels: m.mention_channels,
     attachments: m.attachments ?? [],
@@ -1995,7 +2167,9 @@ const trackedVoiceStates = new Map<string, any>();
 
 function publishVoiceState(evt: string, vs: any) {
   try {
-    const channel = vs.channelId ? ChannelStore?.getChannel?.(vs.channelId) : null;
+    const channel = vs.channelId
+      ? ChannelStore?.getChannel?.(vs.channelId)
+      : null;
     const guildId = channel?.guild_id ?? vs.guildId ?? null;
     publishDispatch(evt, {
       ...serializeVoiceState(guildId, vs.channelId, vs),
@@ -2004,6 +2178,31 @@ function publishVoiceState(evt: string, vs: any) {
   } catch {}
 }
 
+function publishGuildStatus(guild: any) {
+  if (!guild?.id) return;
+  publishDispatch("GUILD_STATUS", {
+    guild: { id: guild.id, name: guild.name, icon_url: guildIconUrl(guild) },
+    online: 0,
+  });
+}
+
+function serializeEntitlement(e: any) {
+  if (!e) return e;
+  return {
+    id: e.id,
+    sku_id: e.skuId ?? e.sku_id,
+    application_id: e.applicationId ?? e.application_id,
+    user_id: e.userId ?? e.user_id,
+    type: e.type,
+    deleted: !!e.deleted,
+    starts_at: e.startsAt ?? e.starts_at ?? null,
+    ends_at: e.endsAt ?? e.ends_at ?? null,
+    guild_id: e.guildId ?? e.guild_id ?? null,
+    consumed: e.consumed ?? null,
+  };
+}
+
+let activeSubs: Array<[string, (event: any) => void]> = [];
 const fluxSubs: Array<[string, (event: any) => void]> = [
   [
     "VOICE_STATE_UPDATES",
@@ -2055,7 +2254,10 @@ const fluxSubs: Array<[string, (event: any) => void]> = [
   [
     "VOICE_CHANNEL_SELECT",
     (e: any) =>
-      publishDispatch("VOICE_CHANNEL_SELECT", { channel_id: e?.channelId, guild_id: e?.guildId }),
+      publishDispatch("VOICE_CHANNEL_SELECT", {
+        channel_id: e?.channelId,
+        guild_id: e?.guildId,
+      }),
   ],
   [
     "MESSAGE_CREATE",
@@ -2083,8 +2285,13 @@ const fluxSubs: Array<[string, (event: any) => void]> = [
   ],
   [
     "GUILD_CREATE",
-    (e: any) =>
-      publishDispatch("GUILD_CREATE", { id: e?.guild?.id, name: e?.guild?.name }),
+    (e: any) => {
+      publishDispatch("GUILD_CREATE", {
+        id: e?.guild?.id,
+        name: e?.guild?.name,
+      });
+      publishGuildStatus(e?.guild ?? GuildStore?.getGuild?.(e?.guild?.id));
+    },
   ],
   [
     "CHANNEL_CREATE",
@@ -2103,7 +2310,8 @@ const fluxSubs: Array<[string, (event: any) => void]> = [
           type: e.relationship.type,
           user: serializeUser(e.relationship.user),
           presence: {
-            status: PresenceStore?.getStatus?.(e.relationship.id, null) ?? "offline",
+            status:
+              PresenceStore?.getStatus?.(e.relationship.id, null) ?? "offline",
             activity: null,
           },
         },
@@ -2125,6 +2333,97 @@ const fluxSubs: Array<[string, (event: any) => void]> = [
       } catch {}
     },
   ],
+  [
+    "GUILD_UPDATE",
+    (e: any) =>
+      publishGuildStatus(
+        e?.guild ?? GuildStore?.getGuild?.(e?.guildId ?? e?.guild_id ?? e?.id),
+      ),
+  ],
+  [
+    "GUILD_STATUS",
+    (e: any) => {
+      const guild =
+        e?.guild ?? GuildStore?.getGuild?.(e?.guildId ?? e?.guild_id ?? e?.id);
+      if (guild)
+        publishDispatch("GUILD_STATUS", {
+          guild: {
+            id: guild.id,
+            name: guild.name,
+            icon_url: guildIconUrl(guild),
+          },
+          online: e?.online ?? 0,
+        });
+    },
+  ],
+  [
+    "VOICE_CONNECTION_STATUS",
+    (e: any) =>
+      publishDispatch("VOICE_CONNECTION_STATUS", {
+        state: e?.state ?? "CONNECTED",
+        hostname: e?.hostname ?? null,
+        pings: e?.pings ?? [],
+        average_ping: e?.averagePing ?? e?.average_ping ?? 0,
+        last_ping: e?.lastPing ?? e?.last_ping ?? 0,
+      }),
+  ],
+  [
+    "NOTIFICATION_CREATE",
+    (e: any) =>
+      publishDispatch("NOTIFICATION_CREATE", {
+        channel_id:
+          e?.channelId ?? e?.channel_id ?? e?.message?.channel_id ?? null,
+        message: e?.message
+          ? serializeMessage(fromRawMessage(e.message))
+          : null,
+        icon_url: e?.iconUrl ?? e?.icon_url ?? null,
+        title: e?.title ?? null,
+        body: e?.body ?? null,
+      }),
+  ],
+  [
+    "ACTIVITY_JOIN",
+    (e: any) => publishDispatch("ACTIVITY_JOIN", { secret: e?.secret }),
+  ],
+  [
+    "ACTIVITY_SPECTATE",
+    (e: any) => publishDispatch("ACTIVITY_SPECTATE", { secret: e?.secret }),
+  ],
+  [
+    "ACTIVITY_JOIN_REQUEST",
+    (e: any) => {
+      const user = e?.user ?? UserStore?.getUser?.(e?.userId);
+      if (user)
+        publishDispatch("ACTIVITY_JOIN_REQUEST", { user: serializeUser(user) });
+    },
+  ],
+  [
+    "ACTIVITY_INVITE",
+    (e: any) => {
+      const user = e?.user ?? UserStore?.getUser?.(e?.userId ?? e?.senderId);
+      publishDispatch("ACTIVITY_INVITE", {
+        type: e?.type ?? 1,
+        user: user ? serializeUser(user) : null,
+        activity: e?.activity ?? null,
+        channel_id: e?.channelId ?? e?.channel_id ?? null,
+        message_id: e?.messageId ?? e?.message_id ?? null,
+      });
+    },
+  ],
+  [
+    "ENTITLEMENT_CREATE",
+    (e: any) =>
+      publishDispatch("ENTITLEMENT_CREATE", {
+        entitlement: serializeEntitlement(e?.entitlement ?? e),
+      }),
+  ],
+  [
+    "ENTITLEMENT_DELETE",
+    (e: any) =>
+      publishDispatch("ENTITLEMENT_DELETE", {
+        entitlement: serializeEntitlement(e?.entitlement ?? e),
+      }),
+  ],
 ];
 
 export default definePlugin({
@@ -2136,11 +2435,34 @@ export default definePlugin({
   start() {
     stopped = false;
     connect();
-    for (const [type, handler] of fluxSubs) {
+    // A handler that throws into FluxDispatcher resets Discord's gateway
+    // socket (client reload), so wrap every subscription.
+    const warned = new Set<string>();
+    activeSubs = fluxSubs.map(
+      ([type, handler]) =>
+        [
+          type,
+          (event: any) => {
+            try {
+              handler(event);
+            } catch (e) {
+              if (!warned.has(type)) {
+                warned.add(type);
+                console.warn("[dirpc] flux handler failed", type, e);
+              }
+            }
+          },
+        ] as [string, (event: any) => void],
+    );
+    for (const [type, handler] of activeSubs) {
       try {
         FluxDispatcher.subscribe(type, handler);
       } catch {}
     }
+    try {
+      for (const guild of GuildStore?.getGuildsArray?.() ?? [])
+        publishGuildStatus(guild);
+    } catch {}
     // Connection feedback happens in connect()'s onopen/onclose, so the UI
     // never claims "connected" for a socket that failed to open.
   },
@@ -2151,14 +2473,18 @@ export default definePlugin({
     helloTimer = undefined;
     if (reconnectTimer) clearTimeout(reconnectTimer);
     reconnectTimer = undefined;
-    for (const [type, handler] of fluxSubs) {
+    for (const [type, handler] of activeSubs) {
       try {
         FluxDispatcher.unsubscribe(type, handler);
       } catch {}
     }
+    activeSubs = [];
     clearAppliedActivities();
     try {
-      FluxDispatcher.dispatch({ type: "LOCAL_ACTIVITY_UPDATE", activity: null });
+      FluxDispatcher.dispatch({
+        type: "LOCAL_ACTIVITY_UPDATE",
+        activity: null,
+      });
     } catch {}
     try {
       ws?.close();

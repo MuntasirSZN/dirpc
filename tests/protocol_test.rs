@@ -154,3 +154,23 @@ async fn test_removed_rpc_surfaces_are_unknown() {
         assert_eq!(v["data"]["code"], 4002, "{cmd} must be unknown");
     }
 }
+
+#[compio::test]
+#[cfg(not(miri))]
+async fn test_close_activity_request_docs_name() {
+    let (state, _rx) = ServerState::new();
+    let state = Arc::new(state);
+
+    // The documented name is accepted alongside CLOSE_ACTIVITY_JOIN_REQUEST.
+    let msg = RpcMessage {
+        cmd: "CLOSE_ACTIVITY_REQUEST".into(),
+        args: Some(json!({"user_id": "42"})),
+        nonce: Some("n7".into()),
+        ..Default::default()
+    };
+    let resp = state.handle_message(1, "cid", &msg).await.unwrap();
+    let v: Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(v["cmd"], "CLOSE_ACTIVITY_REQUEST");
+    assert_eq!(v["data"], Value::Null);
+    assert_eq!(v["nonce"], "n7");
+}

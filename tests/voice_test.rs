@@ -281,3 +281,56 @@ async fn test_subscription_argument_validation() {
         assert_eq!(v["data"]["evt"], evt, "{evt}");
     }
 }
+
+#[compio::test]
+#[cfg(not(miri))]
+async fn test_guild_status_subscription_nested_match() {
+    let (state, _rx) = ServerState::new();
+    let state = Arc::new(state);
+
+    let (tx, mut client_rx) = futures_channel::mpsc::channel::<String>(4);
+    state.register_socket(9, tx).await;
+
+    let sub = RpcMessage {
+        cmd: "SUBSCRIBE".into(),
+        evt: Some("GUILD_STATUS".into()),
+        args: Some(json!({"guild_id": "g1"})),
+        ..Default::default()
+    };
+    let resp = state.handle_message(9, "cid", &sub).await.unwrap();
+    let v: Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(v["data"]["evt"], "GUILD_STATUS");
+
+    // Other guilds are filtered out even though the id is nested.
+    let other = RpcMessage {
+        cmd: "DISPATCH".into(),
+        evt: Some("GUILD_STATUS".into()),
+        data: json!({"guild": {"id": "g2", "name": "Other"}, "online": 0}),
+        ..Default::default()
+    };
+    assert!(state.handle_message(9, "cid", &other).await.is_none());
+    assert!(client_rx.try_recv().is_err());
+
+    let mine = RpcMessage {
+        cmd: "DISPATCH".into(),
+        evt: Some("GUILD_STATUS".into()),
+        data: json!({"guild": {"id": "g1", "name": "Mine"}, "online": 0}),
+        ..Default::default()
+    };
+    assert!(state.handle_message(9, "cid", &mine).await.is_none());
+    let sent = client_rx.recv().await.unwrap();
+    let v: Value = serde_json::from_str(&sent).unwrap();
+    assert_eq!(v["evt"], "GUILD_STATUS");
+    assert_eq!(v["data"]["guild"]["id"], "g1");
+
+    // CURRENT_USER_UPDATE is a documented subscription event.
+    let current_user = RpcMessage {
+        cmd: "SUBSCRIBE".into(),
+        evt: Some("CURRENT_USER_UPDATE".into()),
+        args: Some(json!({})),
+        ..Default::default()
+    };
+    let resp = state.handle_message(9, "cid", &current_user).await.unwrap();
+    let v: Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(v["data"]["evt"], "CURRENT_USER_UPDATE");
+}

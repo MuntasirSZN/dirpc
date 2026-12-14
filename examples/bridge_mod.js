@@ -639,7 +639,11 @@
       id: r.id,
       name: r.name,
       color: r.color,
-      colors: r.colors ?? { primary_color: r.color, secondary_color: null, tertiary_color: null },
+      colors: r.colors ?? {
+        primary_color: r.color,
+        secondary_color: null,
+        tertiary_color: null
+      },
       hoist: r.hoist,
       position: r.position,
       permissions: String(r.permissions ?? 0),
@@ -672,7 +676,10 @@
         type: settings.mode,
         auto_threshold: options.autoThreshold,
         threshold: options.threshold,
-        shortcut: (options.shortcut ?? []).map(([type, code]) => ({ type, code })),
+        shortcut: (options.shortcut ?? []).map(([type, code]) => ({
+          type,
+          code
+        })),
         delay: options.delay
       },
       automatic_gain_control: settings.automaticGainControl,
@@ -935,7 +942,11 @@
           default_values: component.defaultValues
         };
       case kinds.TEXT_DISPLAY:
-        return { type: component.type, id: component.id, content: component.content };
+        return {
+          type: component.type,
+          id: component.id,
+          content: component.content
+        };
       case kinds.THUMBNAIL:
         return {
           type: component.type,
@@ -1020,7 +1031,10 @@
   function serializeMessage(m) {
     const channel = m.channel_id ? ChannelStore?.getChannel?.(m.channel_id) : undefined;
     const member = GuildMemberStore?.getMember?.(channel?.guild_id, m.author?.id);
-    const contentParsed = m.content != null ? (MarkdownParser?.parseToAST?.(m.content, true, { channelId: m.channel_id }) ?? []).map(normalizeAstNode) : [];
+    const parsedAst = m.content != null ? MarkdownParser?.parseToAST?.(m.content, true, {
+      channelId: m.channel_id
+    }) : null;
+    const contentParsed = Array.isArray(parsedAst) ? parsedAst.map(normalizeAstNode) : Array.isArray(parsedAst?.children) ? parsedAst.children.map(normalizeAstNode) : [];
     return {
       id: m.id,
       channel_id: m.channel_id,
@@ -1039,7 +1053,12 @@
         const extra = (embed.images ?? []).filter((img) => img !== embed.image);
         return [
           serializeEmbed(embed),
-          ...extra.map((img) => serializeEmbed({ id: embed.id, type: EmbedTypes?.RICH, url: embed.url, image: img }))
+          ...extra.map((img) => serializeEmbed({
+            id: embed.id,
+            type: EmbedTypes?.RICH,
+            url: embed.url,
+            image: img
+          }))
         ];
       }),
       components: serializeComponents(m.components),
@@ -1122,7 +1141,10 @@
     };
     if (channel.guild_id) {
       try {
-        await MessageActions?.fetchMessages?.({ channelId: channel.id, limit: 30 });
+        await MessageActions?.fetchMessages?.({
+          channelId: channel.id,
+          limit: 30
+        });
       } catch {}
       result.messages = (MessageStore?.getMessages?.(channel.id)?.toArray?.() ?? []).slice(-30).map(serializeMessage);
       result.voice_states = Object.values(VoiceStateStore?.getVoiceStatesForChannel?.(channel.id) ?? {}).map((vs) => serializeVoiceState(channel.guild_id, channel.id, vs));
@@ -1172,7 +1194,11 @@
         return {
           guilds: entries.map((entry) => {
             const guild = typeof entry === "string" ? GuildStore.getGuild(entry) : entry;
-            return { id: guild.id, name: guild.name, icon_url: guildIconUrl(guild) };
+            return {
+              id: guild.id,
+              name: guild.name,
+              icon_url: guildIconUrl(guild)
+            };
           })
         };
       }
@@ -1372,7 +1398,9 @@
         let binary = "";
         for (const byte of bytes)
           binary += String.fromCharCode(byte);
-        return { data_url: `data:${blob.type || "image/png"};base64,${btoa(binary)}` };
+        return {
+          data_url: `data:${blob.type || "image/png"};base64,${btoa(binary)}`
+        };
       }
       case "SHARE_LINK":
       case "SHARE_CONTENT":
@@ -1599,12 +1627,14 @@
             });
             return code;
           };
-          if (promptNone && body?.authorized) {
+          if (promptNone && body?.authorized || args?.rpc_token) {
             const res = await RestAPI.post({
               url: "/oauth2/authorize",
               query,
               body: {
                 authorize: true,
+                rpc_token: args?.rpc_token || undefined,
+                username: args?.username || undefined,
                 guild_id: args?.guild_id,
                 channel_id: args?.channel_id,
                 permissions: args?.permissions,
@@ -1791,12 +1821,25 @@
             retries: 3,
             rejectWithError: true
           }),
-          RestAPI.post({ url: "/networking/token", retries: 3, oldFormErrors: true, rejectWithError: true })
+          RestAPI.post({
+            url: "/networking/token",
+            retries: 3,
+            oldFormErrors: true,
+            rejectWithError: true
+          })
         ]);
-        return { address: addressRes?.body?.address, token: tokenRes?.body?.token };
+        return {
+          address: addressRes?.body?.address,
+          token: tokenRes?.body?.token
+        };
       }
       case "NETWORKING_CREATE_TOKEN":
-        return (await RestAPI.post({ url: "/networking/token", retries: 1, oldFormErrors: true, rejectWithError: true }))?.body;
+        return (await RestAPI.post({
+          url: "/networking/token",
+          retries: 1,
+          oldFormErrors: true,
+          rejectWithError: true
+        }))?.body;
       case "NETWORKING_SYSTEM_METRICS":
       case "NETWORKING_PEER_METRICS":
         return;
@@ -1858,6 +1901,7 @@
           validatePid: true
         });
       }
+      case "CLOSE_ACTIVITY_REQUEST":
       case "CLOSE_ACTIVITY_JOIN_REQUEST": {
         const dm = DmChannelStore?.getDMFromUserId?.(args?.user_id);
         if (dm?.id) {
@@ -1947,7 +1991,10 @@
           });
           throw rpcError(4006, "Invalid Permissions.");
         }
-        FluxDispatcher.dispatch({ type: "SOUNDBOARD_TRACK_USAGE", soundId: sound.soundId });
+        FluxDispatcher.dispatch({
+          type: "SOUNDBOARD_TRACK_USAGE",
+          soundId: sound.soundId
+        });
         return;
       }
       default:
@@ -2054,8 +2101,10 @@
     backoffMs = Math.min(backoffMs * 2, 30000);
   }
   function send(payload) {
-    if (ws?.readyState === WebSocket.OPEN)
-      ws.send(JSON.stringify(payload));
+    try {
+      if (ws?.readyState === WebSocket.OPEN)
+        ws.send(JSON.stringify(payload));
+    } catch {}
   }
   async function lookupAsset(applicationId, key) {
     return (await assetManager.getAsset(applicationId, [key, undefined]))[0];
@@ -2091,7 +2140,12 @@
           path = entry?.external_asset_path;
           if (path)
             externalAssetCache.set(value, path);
-          assetDebug({ stage: "external", value, result: path ?? null, count: (body ?? []).length });
+          assetDebug({
+            stage: "external",
+            value,
+            result: path ?? null,
+            count: (body ?? []).length
+          });
         }
         return path ? `mp:${path}` : undefined;
       }
@@ -2163,7 +2217,11 @@
           pid: data.pid
         });
         const assets = activity.assets;
-        for (const field of ["large_image", "small_image", "invite_cover_image"]) {
+        for (const field of [
+          "large_image",
+          "small_image",
+          "invite_cover_image"
+        ]) {
           if (assets?.[field]) {
             const resolved = await resolveAssetKey(activity.application_id, assets[field]);
             if (resolved === undefined)
@@ -2337,6 +2395,31 @@
       });
     } catch {}
   }
+  function publishGuildStatus(guild) {
+    if (!guild?.id)
+      return;
+    publishDispatch("GUILD_STATUS", {
+      guild: { id: guild.id, name: guild.name, icon_url: guildIconUrl(guild) },
+      online: 0
+    });
+  }
+  function serializeEntitlement(e) {
+    if (!e)
+      return e;
+    return {
+      id: e.id,
+      sku_id: e.skuId ?? e.sku_id,
+      application_id: e.applicationId ?? e.application_id,
+      user_id: e.userId ?? e.user_id,
+      type: e.type,
+      deleted: !!e.deleted,
+      starts_at: e.startsAt ?? e.starts_at ?? null,
+      ends_at: e.endsAt ?? e.ends_at ?? null,
+      guild_id: e.guildId ?? e.guild_id ?? null,
+      consumed: e.consumed ?? null
+    };
+  }
+  var activeSubs = [];
   var fluxSubs = [
     [
       "VOICE_STATE_UPDATES",
@@ -2387,7 +2470,10 @@
     ],
     [
       "VOICE_CHANNEL_SELECT",
-      (e) => publishDispatch("VOICE_CHANNEL_SELECT", { channel_id: e?.channelId, guild_id: e?.guildId })
+      (e) => publishDispatch("VOICE_CHANNEL_SELECT", {
+        channel_id: e?.channelId,
+        guild_id: e?.guildId
+      })
     ],
     [
       "MESSAGE_CREATE",
@@ -2412,7 +2498,13 @@
     ],
     [
       "GUILD_CREATE",
-      (e) => publishDispatch("GUILD_CREATE", { id: e?.guild?.id, name: e?.guild?.name })
+      (e) => {
+        publishDispatch("GUILD_CREATE", {
+          id: e?.guild?.id,
+          name: e?.guild?.name
+        });
+        publishGuildStatus(e?.guild ?? GuildStore?.getGuild?.(e?.guild?.id));
+      }
     ],
     [
       "CHANNEL_CREATE",
@@ -2446,6 +2538,86 @@
           publishDispatch("VOICE_SETTINGS_UPDATE", serializeVoiceSettings());
         } catch {}
       }
+    ],
+    [
+      "GUILD_UPDATE",
+      (e) => publishGuildStatus(e?.guild ?? GuildStore?.getGuild?.(e?.guildId ?? e?.guild_id ?? e?.id))
+    ],
+    [
+      "GUILD_STATUS",
+      (e) => {
+        const guild = e?.guild ?? GuildStore?.getGuild?.(e?.guildId ?? e?.guild_id ?? e?.id);
+        if (guild)
+          publishDispatch("GUILD_STATUS", {
+            guild: {
+              id: guild.id,
+              name: guild.name,
+              icon_url: guildIconUrl(guild)
+            },
+            online: e?.online ?? 0
+          });
+      }
+    ],
+    [
+      "VOICE_CONNECTION_STATUS",
+      (e) => publishDispatch("VOICE_CONNECTION_STATUS", {
+        state: e?.state ?? "CONNECTED",
+        hostname: e?.hostname ?? null,
+        pings: e?.pings ?? [],
+        average_ping: e?.averagePing ?? e?.average_ping ?? 0,
+        last_ping: e?.lastPing ?? e?.last_ping ?? 0
+      })
+    ],
+    [
+      "NOTIFICATION_CREATE",
+      (e) => publishDispatch("NOTIFICATION_CREATE", {
+        channel_id: e?.channelId ?? e?.channel_id ?? e?.message?.channel_id ?? null,
+        message: e?.message ? serializeMessage(fromRawMessage(e.message)) : null,
+        icon_url: e?.iconUrl ?? e?.icon_url ?? null,
+        title: e?.title ?? null,
+        body: e?.body ?? null
+      })
+    ],
+    [
+      "ACTIVITY_JOIN",
+      (e) => publishDispatch("ACTIVITY_JOIN", { secret: e?.secret })
+    ],
+    [
+      "ACTIVITY_SPECTATE",
+      (e) => publishDispatch("ACTIVITY_SPECTATE", { secret: e?.secret })
+    ],
+    [
+      "ACTIVITY_JOIN_REQUEST",
+      (e) => {
+        const user = e?.user ?? UserStore?.getUser?.(e?.userId);
+        if (user)
+          publishDispatch("ACTIVITY_JOIN_REQUEST", { user: serializeUser(user) });
+      }
+    ],
+    [
+      "ACTIVITY_INVITE",
+      (e) => {
+        const user = e?.user ?? UserStore?.getUser?.(e?.userId ?? e?.senderId);
+        publishDispatch("ACTIVITY_INVITE", {
+          type: e?.type ?? 1,
+          user: user ? serializeUser(user) : null,
+          activity: e?.activity ?? null,
+          channel_id: e?.channelId ?? e?.channel_id ?? null,
+          message_id: e?.messageId ?? e?.message_id ?? null
+        });
+      }
+    ],
+    [
+      "ENTITLEMENT_CREATE",
+      (e) => publishDispatch("ENTITLEMENT_CREATE", {
+        entitlement: serializeEntitlement(e?.entitlement ?? e)
+      })
+    ],
+    [
+      "ENTITLEMENT_DELETE",
+      (e) => publishDispatch("ENTITLEMENT_DELETE", {
+        entitlement: serializeEntitlement(e?.entitlement ?? e)
+      })
     ]
   ];
   var __plugin = definePlugin({
@@ -2455,11 +2627,29 @@
     start() {
       stopped = false;
       connect();
-      for (const [type, handler] of fluxSubs) {
+      const warned = new Set;
+      activeSubs = fluxSubs.map(([type, handler]) => [
+        type,
+        (event) => {
+          try {
+            handler(event);
+          } catch (e) {
+            if (!warned.has(type)) {
+              warned.add(type);
+              console.warn("[dirpc] flux handler failed", type, e);
+            }
+          }
+        }
+      ]);
+      for (const [type, handler] of activeSubs) {
         try {
           FluxDispatcher.subscribe(type, handler);
         } catch {}
       }
+      try {
+        for (const guild of GuildStore?.getGuildsArray?.() ?? [])
+          publishGuildStatus(guild);
+      } catch {}
     },
     stop() {
       stopped = true;
@@ -2469,14 +2659,18 @@
       if (reconnectTimer)
         clearTimeout(reconnectTimer);
       reconnectTimer = undefined;
-      for (const [type, handler] of fluxSubs) {
+      for (const [type, handler] of activeSubs) {
         try {
           FluxDispatcher.unsubscribe(type, handler);
         } catch {}
       }
+      activeSubs = [];
       clearAppliedActivities();
       try {
-        FluxDispatcher.dispatch({ type: "LOCAL_ACTIVITY_UPDATE", activity: null });
+        FluxDispatcher.dispatch({
+          type: "LOCAL_ACTIVITY_UPDATE",
+          activity: null
+        });
       } catch {}
       try {
         ws?.close();
