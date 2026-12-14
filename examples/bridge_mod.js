@@ -15,10 +15,14 @@
           continue;
         const collected = [];
         try {
-          chunk.push([[Symbol()], {}, (r) => {
-            if (r)
-              collected.push(r);
-          }]);
+          chunk.push([
+            [Symbol()],
+            {},
+            (r) => {
+              if (r)
+                collected.push(r);
+            }
+          ]);
           chunk.pop();
         } catch (e) {}
         for (const r of collected) {
@@ -86,7 +90,11 @@
   }
   function __dirpcAllRequires() {
     const list = [...globalThis.__DIRPC_REQUIRES__ || []];
-    for (const extra of [globalThis.__DIRPC_REQUIRE__, globalThis.wreq, globalThis.Vencord?.Webpack?.wreq]) {
+    for (const extra of [
+      globalThis.__DIRPC_REQUIRE__,
+      globalThis.wreq,
+      globalThis.Vencord?.Webpack?.wreq
+    ]) {
       if (extra && !list.includes(extra))
         list.push(extra);
     }
@@ -464,7 +472,10 @@
     },
     get Type() {
       try {
-        return findByPropsLazy("show", "genId").Type || { SUCCESS: "success", FAILURE: "failure" };
+        return findByPropsLazy("show", "genId").Type || {
+          SUCCESS: "success",
+          FAILURE: "failure"
+        };
       } catch (e) {
         return { SUCCESS: "success", FAILURE: "failure" };
       }

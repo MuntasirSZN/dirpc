@@ -6,8 +6,10 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-
-const PREAMBLE = readFileSync(new URL("./bridge-preamble.js", import.meta.url), "utf8");
+const PREAMBLE = readFileSync(
+  new URL("./bridge-preamble.js", import.meta.url),
+  "utf8",
+);
 
 const FOOTER = `
 const __dirpcPrevBridge = globalThis.__DIRPC_BRIDGE__;
@@ -35,7 +37,10 @@ if (typeof window !== "undefined" && window.__DIRPC_BRIDGE_AUTOSTART__ !== false
 }
 `;
 
-const source = readFileSync(new URL("../plugins/vencord/dirpc.ts", import.meta.url), "utf8");
+const source = readFileSync(
+  new URL("../plugins/vencord/dirpc.ts", import.meta.url),
+  "utf8",
+);
 let out = source;
 
 out = out.replace(
@@ -87,16 +92,29 @@ out = out.replace(
   });
 })();`,
 );
-out = out.replace("export default definePlugin({", "const __plugin = definePlugin({");
+out = out.replace(
+  "export default definePlugin({",
+  "const __plugin = definePlugin({",
+);
 out += FOOTER;
 
 const tmpFile = join(tmpdir(), "dirpc-bridge-mod.ts");
 writeFileSync(tmpFile, out);
 
 const outfile = new URL("../examples/bridge_mod.js", import.meta.url).pathname;
-execFileSync("bun", ["build", tmpFile, "--target=browser", "--format=iife", "--outfile=" + outfile], {
-  stdio: "inherit",
-});
+execFileSync(
+  "bun",
+  [
+    "build",
+    tmpFile,
+    "--target=browser",
+    "--format=iife",
+    "--outfile=" + outfile,
+  ],
+  {
+    stdio: "inherit",
+  },
+);
 
 const banner = [
   "// dirpc bridge_mod.js - generated from plugins/vencord/dirpc.ts by scripts/build-bridge-mod.mjs.",

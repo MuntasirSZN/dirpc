@@ -60,17 +60,16 @@ tracing-subscriber = { version = "0.3", features = [
 ] }
 tracing-appender = "0.2"
 anyhow = { version = "1", features = ["backtrace"] }
-serde_json = { package = "jzon-rs-compat", version = "0.3", features = ["simd", "fast-float"] }
+serde_json = { package = "jzon-rs-compat", version = "0.3", features = [
+  "simd",
+  "fast-float",
+] }
 redb = "5"
 fst = "0.4"
 rkyv = { version = "0.8", features = ["smallvec-1"] }
 papaya = "0.2"
 ahash = "0.8"
-smallvec = { version = "1", features = [
-  "serde",
-  "union",
-  "const_generics",
-] }
+smallvec = { version = "1", features = ["serde", "union", "const_generics"] }
 compact_str = { version = "0.10", features = ["serde", "rkyv", "smallvec"] }
 simdutf8 = "0.1"
 memmap2 = "0.9.12"

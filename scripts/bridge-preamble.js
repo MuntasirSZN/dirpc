@@ -8,7 +8,13 @@ function __dirpcCaptureRequires() {
       const collected = [];
       try {
         // One push can invoke several runtimes; collect every require.
-        chunk.push([[Symbol()], {}, (r) => { if (r) collected.push(r); }]);
+        chunk.push([
+          [Symbol()],
+          {},
+          (r) => {
+            if (r) collected.push(r);
+          },
+        ]);
         chunk.pop();
       } catch (e) {}
       for (const r of collected) {
@@ -24,7 +30,11 @@ function __dirpcCaptureRequires() {
       if (!req?.m) return false;
       for (const id in req.m) {
         let source;
-        try { source = req.m[id]?.toString?.(); } catch (e) { continue; }
+        try {
+          source = req.m[id]?.toString?.();
+        } catch (e) {
+          continue;
+        }
         if (source && needles.every((n) => source.includes(n))) return true;
       }
       return false;
@@ -43,11 +53,14 @@ function __dirpcCaptureRequires() {
 }
 // Discord ships several webpack runtimes; the first chunk array found may
 // be a subsidiary one with a tiny cache. Collect every runtime's require.
-globalThis.__DIRPC_REQUIRES__ = globalThis.__DIRPC_REQUIRES__ || __dirpcCaptureRequires();
-globalThis.__DIRPC_REQUIRE__ = globalThis.__DIRPC_REQUIRE__ || globalThis.__DIRPC_REQUIRES__[0];
+globalThis.__DIRPC_REQUIRES__ =
+  globalThis.__DIRPC_REQUIRES__ || __dirpcCaptureRequires();
+globalThis.__DIRPC_REQUIRE__ =
+  globalThis.__DIRPC_REQUIRE__ || globalThis.__DIRPC_REQUIRES__[0];
 let __dirpcLastCapture = 0;
 function __dirpcModules() {
-  if (Array.isArray(globalThis.__DIRPC_MODULES__)) return globalThis.__DIRPC_MODULES__;
+  if (Array.isArray(globalThis.__DIRPC_MODULES__))
+    return globalThis.__DIRPC_MODULES__;
   // Runtimes register their chunk handlers as chunks load; a capture taken
   // moments after paste may only see a subsidiary runtime. Until some
   // captured cache looks like the main app's, re-capture on misses.
@@ -59,7 +72,8 @@ function __dirpcModules() {
     if (!have && now - __dirpcLastCapture > 1000) {
       __dirpcLastCapture = now;
       for (const r of __dirpcCaptureRequires()) {
-        if (!globalThis.__DIRPC_REQUIRES__.includes(r)) globalThis.__DIRPC_REQUIRES__.push(r);
+        if (!globalThis.__DIRPC_REQUIRES__.includes(r))
+          globalThis.__DIRPC_REQUIRES__.push(r);
       }
     }
   } catch (e) {}
@@ -69,14 +83,23 @@ function __dirpcModules() {
       (a, b) => Object.keys(b?.c ?? {}).length - Object.keys(a?.c ?? {}).length,
     );
     for (const req of sorted) {
-      if (req && req.c) for (const id in req.c) { try { mods.push(req.c[id].exports); } catch (e) {} }
+      if (req && req.c)
+        for (const id in req.c) {
+          try {
+            mods.push(req.c[id].exports);
+          } catch (e) {}
+        }
     }
   } catch (e) {}
   return mods;
 }
 function __dirpcAllRequires() {
   const list = [...(globalThis.__DIRPC_REQUIRES__ || [])];
-  for (const extra of [globalThis.__DIRPC_REQUIRE__, globalThis.wreq, globalThis.Vencord?.Webpack?.wreq]) {
+  for (const extra of [
+    globalThis.__DIRPC_REQUIRE__,
+    globalThis.wreq,
+    globalThis.Vencord?.Webpack?.wreq,
+  ]) {
     if (extra && !list.includes(extra)) list.push(extra);
   }
   return list;
@@ -85,43 +108,69 @@ function __dirpcEachCandidate(mods, fn) {
   for (const m of mods) {
     if (!m || (typeof m !== "object" && typeof m !== "function")) continue;
     fn(m);
-    try { if (m.default) fn(m.default); } catch (e) {}
-    try { for (const v of Object.values(m)) fn(v); } catch (e) {}
+    try {
+      if (m.default) fn(m.default);
+    } catch (e) {}
+    try {
+      for (const v of Object.values(m)) fn(v);
+    } catch (e) {}
   }
 }
 const __DIRPC_STORE_HINTS = {
-  getCurrentUser: "UserStore", getUser: "UserStore",
-  getGuild: "GuildStore", getGuilds: "GuildStore",
-  getChannel: "ChannelStore", getChannelsForGuild: "ChannelStore",
-  getVoiceChannelId: "SelectedChannelStore", getChannelId: "SelectedChannelStore",
+  getCurrentUser: "UserStore",
+  getUser: "UserStore",
+  getGuild: "GuildStore",
+  getGuilds: "GuildStore",
+  getChannel: "ChannelStore",
+  getChannelsForGuild: "ChannelStore",
+  getVoiceChannelId: "SelectedChannelStore",
+  getChannelId: "SelectedChannelStore",
   getRelationships: "RelationshipStore",
-  getMember: "GuildMemberStore", getSelfMember: "GuildMemberStore",
+  getMember: "GuildMemberStore",
+  getSelfMember: "GuildMemberStore",
   getVoiceStatesForChannel: "VoiceStateStore",
   getMessages: "MessageStore",
-  getSounds: "SoundboardStore", getSound: "SoundboardStore",
-  getInputDevices: "MediaEngineStore", getSettings: "MediaEngineStore", getMode: "MediaEngineStore", getModeOptions: "MediaEngineStore",
+  getSounds: "SoundboardStore",
+  getSound: "SoundboardStore",
+  getInputDevices: "MediaEngineStore",
+  getSettings: "MediaEngineStore",
+  getMode: "MediaEngineStore",
+  getModeOptions: "MediaEngineStore",
 };
 // Some stores only exist behind a WASM getter, not in the module cache;
 // resolve those through the getter when running without a host client.
 function __dirpcFindLibdiscoreGetter() {
-  if (globalThis.__DIRPC_LIBDISCORE_GETTER__) return globalThis.__DIRPC_LIBDISCORE_GETTER__;
+  if (globalThis.__DIRPC_LIBDISCORE_GETTER__)
+    return globalThis.__DIRPC_LIBDISCORE_GETTER__;
   const now = Date.now();
-  if (globalThis.__DIRPC_LIBDISCORE_SEARCHED_AT__ && now - globalThis.__DIRPC_LIBDISCORE_SEARCHED_AT__ < 5000) return null;
+  if (
+    globalThis.__DIRPC_LIBDISCORE_SEARCHED_AT__ &&
+    now - globalThis.__DIRPC_LIBDISCORE_SEARCHED_AT__ < 5000
+  )
+    return null;
   globalThis.__DIRPC_LIBDISCORE_SEARCHED_AT__ = now;
   const needle = "libdiscoreWasm is not initialized";
   const scanExports = (exp) => {
     const cands = [exp, exp?.default];
-    try { if (exp && typeof exp === "object") cands.push(...Object.values(exp)); } catch (e) {}
+    try {
+      if (exp && typeof exp === "object") cands.push(...Object.values(exp));
+    } catch (e) {}
     for (const cand of cands) {
       if (typeof cand !== "function") continue;
-      try { if (Function.prototype.toString.call(cand).includes(needle)) return cand; } catch (e) {}
+      try {
+        if (Function.prototype.toString.call(cand).includes(needle))
+          return cand;
+      } catch (e) {}
     }
     return null;
   };
   let getter = null;
   __dirpcEachCandidate(__dirpcModules(), (cand) => {
     if (getter || typeof cand !== "function") return;
-    try { if (Function.prototype.toString.call(cand).includes(needle)) getter = cand; } catch (e) {}
+    try {
+      if (Function.prototype.toString.call(cand).includes(needle))
+        getter = cand;
+    } catch (e) {}
   });
   if (!getter) {
     for (const req of __dirpcAllRequires()) {
@@ -130,7 +179,8 @@ function __dirpcFindLibdiscoreGetter() {
       // force-execute the factory that defines it.
       for (const id in req.m) {
         try {
-          if (!Function.prototype.toString.call(req.m[id]).includes(needle)) continue;
+          if (!Function.prototype.toString.call(req.m[id]).includes(needle))
+            continue;
           getter = scanExports(req(id));
           if (getter) break;
         } catch (e) {}
@@ -152,15 +202,20 @@ function __dirpcLibdiscoreStore(name) {
     }
     const ex = globalThis.__DIRPC_LIBDISCORE__;
     return (ex && ex[name]) || null;
-  } catch (e) { return null; }
+  } catch (e) {
+    return null;
+  }
 }
 function __dirpcScoreProps(cand, props, isValue) {
   let score = 0;
   try {
     for (const p of props) {
-      if (isValue ? cand[p] !== undefined : typeof cand[p] === "function") score++;
+      if (isValue ? cand[p] !== undefined : typeof cand[p] === "function")
+        score++;
     }
-  } catch (e) { return null; }
+  } catch (e) {
+    return null;
+  }
   return score;
 }
 // Force-execute a store's factory (found via its displayName marker) when
@@ -175,14 +230,19 @@ function __dirpcForceFindStore(hint, props, isValue) {
     if (!req?.m) continue;
     for (const id in req.m) {
       try {
-        if (!Function.prototype.toString.call(req.m[id]).includes(needle)) continue;
+        if (!Function.prototype.toString.call(req.m[id]).includes(needle))
+          continue;
         const exp = req(id);
         let best = null;
         let bestScore = 0;
         __dirpcEachCandidate([exp], (cand) => {
-          if (!cand || (typeof cand !== "object" && typeof cand !== "function")) return;
+          if (!cand || (typeof cand !== "object" && typeof cand !== "function"))
+            return;
           const score = __dirpcScoreProps(cand, props, isValue);
-          if (score != null && score > bestScore) { best = cand; bestScore = score; }
+          if (score != null && score > bestScore) {
+            best = cand;
+            bestScore = score;
+          }
         });
         if (best && bestScore === props.length) return best;
         if (best && !isValue) return best;
@@ -204,9 +264,22 @@ function __dirpcHostFind(props, isValue) {
   }
   try {
     const all = FluxDispatcher?.Store?.getAll?.();
-    const list = all instanceof Map ? [...all.values()] : Array.isArray(all) ? all : all && typeof all === "object" ? Object.values(all) : null;
+    const list =
+      all instanceof Map
+        ? [...all.values()]
+        : Array.isArray(all)
+          ? all
+          : all && typeof all === "object"
+            ? Object.values(all)
+            : null;
     const hit = list?.find((st) => {
-      try { return st?.getName?.() === hint || st?.constructor?.displayName === hint; } catch (e) { return false; }
+      try {
+        return (
+          st?.getName?.() === hint || st?.constructor?.displayName === hint
+        );
+      } catch (e) {
+        return false;
+      }
     });
     if (hit) return hit;
   } catch (e) {}
@@ -236,7 +309,12 @@ function __dirpcDeepFind(props, isValue) {
   let bestScore = 0;
   const seen = new WeakSet();
   const walk = (value, depth) => {
-    if (bestScore === props.length || !value || (typeof value !== "object" && typeof value !== "function")) return;
+    if (
+      bestScore === props.length ||
+      !value ||
+      (typeof value !== "object" && typeof value !== "function")
+    )
+      return;
     if (value === window || value === document || value === globalThis) return;
     try {
       if (seen.has(value)) return;
@@ -257,7 +335,9 @@ function __dirpcDeepFind(props, isValue) {
   for (const req of sortedReqs) {
     if (!req?.c) continue;
     for (const id in req.c) {
-      try { walk(req.c[id]?.exports, 4); } catch (e) {}
+      try {
+        walk(req.c[id]?.exports, 4);
+      } catch (e) {}
       if (bestScore === props.length) return best;
     }
   }
@@ -274,9 +354,13 @@ function __dirpcFind(props, isValue) {
   let best = null;
   let bestScore = 0;
   __dirpcEachCandidate(__dirpcModules(), (cand) => {
-    if (!cand || (typeof cand !== "object" && typeof cand !== "function")) return;
+    if (!cand || (typeof cand !== "object" && typeof cand !== "function"))
+      return;
     const score = __dirpcScoreProps(cand, props, isValue);
-    if (score != null && score > bestScore) { best = cand; bestScore = score; }
+    if (score != null && score > bestScore) {
+      best = cand;
+      bestScore = score;
+    }
   });
   return best;
 }
@@ -293,36 +377,52 @@ function __dirpcLazy(props, isValue) {
     }
     return resolved;
   };
-  return new Proxy({}, {
-    get(_target, prop) {
-      const target = resolve();
-      if (!target) return undefined;
-      try {
-        const value = target[prop];
-        return typeof value === "function" ? value.bind(target) : value;
-      } catch (e) { return undefined; }
+  return new Proxy(
+    {},
+    {
+      get(_target, prop) {
+        const target = resolve();
+        if (!target) return undefined;
+        try {
+          const value = target[prop];
+          return typeof value === "function" ? value.bind(target) : value;
+        } catch (e) {
+          return undefined;
+        }
+      },
+      has(_target, prop) {
+        const target = resolve();
+        return target ? prop in target : false;
+      },
     },
-    has(_target, prop) {
-      const target = resolve();
-      return target ? prop in target : false;
-    },
-  });
+  );
 }
-function findByPropsLazy(...props) { return __dirpcLazy(props, false); }
-function findByValueProps(...props) { return __dirpcLazy(props, true); }
+function findByPropsLazy(...props) {
+  return __dirpcLazy(props, false);
+}
+function findByValueProps(...props) {
+  return __dirpcLazy(props, true);
+}
 const FluxDispatcher = (() => {
   let resolved = null;
   const resolve = () => {
     if (!resolved) {
       try {
         const direct = globalThis.FluxDispatcher;
-        if (direct && typeof direct.dispatch === "function" && typeof direct.subscribe === "function") {
+        if (
+          direct &&
+          typeof direct.dispatch === "function" &&
+          typeof direct.subscribe === "function"
+        ) {
           resolved = direct;
           return resolved;
         }
       } catch (e) {}
       try {
-        const common = globalThis.Vencord && globalThis.Vencord.Webpack && globalThis.Vencord.Webpack.Common;
+        const common =
+          globalThis.Vencord &&
+          globalThis.Vencord.Webpack &&
+          globalThis.Vencord.Webpack.Common;
         if (common && typeof common.FluxDispatcher?.dispatch === "function") {
           resolved = common.FluxDispatcher;
           return resolved;
@@ -333,34 +433,47 @@ const FluxDispatcher = (() => {
       __dirpcEachCandidate(__dirpcModules(), (cand) => {
         if (!cand || typeof cand !== "object") return;
         try {
-          if (typeof cand.dispatch !== "function" || typeof cand.subscribe !== "function") return;
+          if (
+            typeof cand.dispatch !== "function" ||
+            typeof cand.subscribe !== "function"
+          )
+            return;
           let score = 1;
           if (typeof cand.unsubscribe === "function") score++;
           if (cand._subscriptions) score += 3;
           if (cand.displayName === "FluxDispatcher") score += 3;
-          if (score > bestScore) { best = cand; bestScore = score; }
+          if (score > bestScore) {
+            best = cand;
+            bestScore = score;
+          }
         } catch (e) {}
       });
       if (best) resolved = best;
     }
     return resolved;
   };
-  return new Proxy({}, {
-    get(_target, prop) {
-      const target = resolve();
-      if (!target) return () => {};
-      try {
-        const value = target[prop];
-        return typeof value === "function" ? value.bind(target) : value;
-      } catch (e) { return undefined; }
+  return new Proxy(
+    {},
+    {
+      get(_target, prop) {
+        const target = resolve();
+        if (!target) return () => {};
+        try {
+          const value = target[prop];
+          return typeof value === "function" ? value.bind(target) : value;
+        } catch (e) {
+          return undefined;
+        }
+      },
     },
-  });
+  );
 })();
 const Toasts = {
   get show() {
     try {
       const direct = globalThis.Toasts;
-      if (direct && typeof direct.show === "function") return direct.show.bind(direct);
+      if (direct && typeof direct.show === "function")
+        return direct.show.bind(direct);
     } catch (e) {}
     const m = findByPropsLazy("show", "genId");
     try {
@@ -372,8 +485,16 @@ const Toasts = {
     }
   },
   get Type() {
-    try { return findByPropsLazy("show", "genId").Type || { SUCCESS: "success", FAILURE: "failure" }; }
-    catch (e) { return { SUCCESS: "success", FAILURE: "failure" }; }
+    try {
+      return (
+        findByPropsLazy("show", "genId").Type || {
+          SUCCESS: "success",
+          FAILURE: "failure",
+        }
+      );
+    } catch (e) {
+      return { SUCCESS: "success", FAILURE: "failure" };
+    }
   },
   get genId() {
     const m = findByPropsLazy("show", "genId");
@@ -381,11 +502,16 @@ const Toasts = {
       return typeof m.genId === "function"
         ? m.genId.bind(m)
         : () => "dirpc-" + Math.random().toString(36).slice(2);
-    } catch (e) { return () => "dirpc"; }
+    } catch (e) {
+      return () => "dirpc";
+    }
   },
   get Position() {
-    try { return findByPropsLazy("show", "genId").Position || { BOTTOM: "bottom" }; }
-    catch (e) { return { BOTTOM: "bottom" }; }
+    try {
+      return findByPropsLazy("show", "genId").Position || { BOTTOM: "bottom" };
+    } catch (e) {
+      return { BOTTOM: "bottom" };
+    }
   },
 };
 const filters = { byCode: () => () => true };
@@ -394,7 +520,12 @@ function __dirpcFindAssetFn() {
   __dirpcEachCandidate(__dirpcModules(), (cand) => {
     if (found || typeof cand !== "function") return;
     try {
-      if (Function.prototype.toString.call(cand).indexOf("getAssetImage: size must") >= 0) found = cand;
+      if (
+        Function.prototype.toString
+          .call(cand)
+          .indexOf("getAssetImage: size must") >= 0
+      )
+        found = cand;
     } catch (e) {}
   });
   return found;
@@ -421,7 +552,9 @@ const mapMangledModuleLazy = (code, mappers) => {
         if (raw && typeof raw.then === "function") raw = await raw;
         const url = Array.isArray(raw) ? raw[0] : raw;
         return [typeof url === "string" && url ? url : undefined];
-      } catch (e) { return []; }
+      } catch (e) {
+        return [];
+      }
     },
   };
 };
