@@ -62,6 +62,62 @@ impl WsWriter for CompioCompressedSplitWriter<TcpStream> {
     }
 }
 
+pub(crate) enum WsReaderHalf {
+    Plain(CompioSplitReader<TcpStream>),
+    Compressed(CompioCompressedSplitReader<TcpStream>),
+}
+
+pub(crate) enum WsWriterHalf {
+    Plain(CompioSplitWriter<TcpStream>),
+    Compressed(CompioCompressedSplitWriter<TcpStream>),
+}
+
+impl WsReader for WsReaderHalf {
+    async fn next_msg(&mut self) -> Option<Result<Message, WsError>> {
+        match self {
+            Self::Plain(r) => r.next_msg().await,
+            Self::Compressed(r) => r.next_msg().await,
+        }
+    }
+}
+
+impl WsWriter for WsWriterHalf {
+    async fn send_msg(&mut self, msg: Message) -> Result<(), WsError> {
+        match self {
+            Self::Plain(w) => w.send_msg(msg).await,
+            Self::Compressed(w) => w.send_msg(msg).await,
+        }
+    }
+}
+
+/// Split an upgraded connection into reader/writer halves, with permessage
+/// deflate when compression was negotiated.
+pub(crate) fn split_ws(
+    stream: TcpStream,
+    leftover: Option<bytes::Bytes>,
+    compressed: bool,
+) -> (WsReaderHalf, WsWriterHalf) {
+    let config = crate::get_ws_config();
+    if compressed {
+        let deflate = config
+            .compression
+            .to_deflate_config()
+            .expect("compression is enabled in get_ws_config");
+        let (reader, writer) = CompioCompressedWebSocketStream::server_with_leftover(
+            stream, config, deflate, leftover,
+        )
+        .split();
+        (
+            WsReaderHalf::Compressed(reader),
+            WsWriterHalf::Compressed(writer),
+        )
+    } else {
+        let (reader, writer) =
+            CompioWebSocketStream::server_with_leftover(stream, config, leftover).split();
+        (WsReaderHalf::Plain(reader), WsWriterHalf::Plain(writer))
+    }
+}
+
 /// Return `true` when the `Origin` header is acceptable for WebSocket upgrades.
 ///
 /// An empty origin (direct / non-browser connections) is permitted, as are the
@@ -264,29 +320,14 @@ where
 async fn handle_connection(stream: TcpStream, state: Arc<ServerState>) -> anyhow::Result<()> {
     let (stream, client_id, leftover, compressed, encoding) =
         do_handshake(stream, true, Some(state.clone())).await?;
-    let config = crate::get_ws_config();
-
     let socket_id = state.next_id();
     debug!(
         "WS connected: client_id={} socket_id={} compressed={} encoding={:?}",
         client_id, socket_id, compressed, encoding
     );
 
-    if compressed {
-        let deflate = config
-            .compression
-            .to_deflate_config()
-            .expect("compression is enabled in get_ws_config");
-        let ws = CompioCompressedWebSocketStream::server_with_leftover(
-            stream, config, deflate, leftover,
-        );
-        let (reader, writer) = ws.split();
-        serve_connection(reader, writer, state, client_id, socket_id, encoding).await
-    } else {
-        let ws = CompioWebSocketStream::server_with_leftover(stream, config, leftover);
-        let (reader, writer) = ws.split();
-        serve_connection(reader, writer, state, client_id, socket_id, encoding).await
-    }
+    let (reader, writer) = split_ws(stream, leftover, compressed);
+    serve_connection(reader, writer, state, client_id, socket_id, encoding).await
 }
 
 #[cfg(test)]

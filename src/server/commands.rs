@@ -197,35 +197,3 @@ pub(crate) const RPC_DISPATCH_EVENTS: &[&str] = &[
 pub(crate) fn is_discord_command(cmd: &str) -> bool {
     DISCORD_RPC_COMMANDS.contains(&cmd)
 }
-
-/// Commands whose local arm must run before a bridge relay (validation,
-/// local state, or an arm that relays itself).
-pub(crate) fn locally_handled(cmd: &str) -> bool {
-    matches!(
-        cmd,
-        "SET_ACTIVITY"
-            | "DISPATCH"
-            | "SPEAKING_START"
-            | "SPEAKING_STOP"
-            | "SUBSCRIBE"
-            | "UNSUBSCRIBE"
-            | "GET_VOICE_SETTINGS"
-            | "SET_VOICE_SETTINGS"
-            | "SET_VOICE_SETTINGS_2"
-            | "SET_USER_VOICE_SETTINGS"
-            | "SET_USER_VOICE_SETTINGS_2"
-            | "AUTHENTICATE"
-            | "AUTHORIZE"
-            | "GET_CURRENT_USER"
-            | "GET_USER"
-            | "INVITE_BROWSER"
-            | "GUILD_TEMPLATE_BROWSER"
-            | "DEEP_LINK"
-    )
-}
-
-/// Session-dependent commands relayed to a connected bridge client before
-/// the standalone stubs run.
-pub(crate) fn bridge_first_command(cmd: &str) -> bool {
-    is_discord_command(cmd) && !locally_handled(cmd)
-}

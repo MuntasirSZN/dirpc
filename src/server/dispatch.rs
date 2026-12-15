@@ -1,4 +1,4 @@
-use super::commands::{RPC_DISPATCH_EVENTS, bridge_first_command, is_discord_command};
+use super::commands::{RPC_DISPATCH_EVENTS, is_discord_command};
 use super::{ServerState, error_response, subscription_args_valid};
 use crate::types::RpcMessage;
 use serde_json::{Value, json};
@@ -16,31 +16,24 @@ impl ServerState {
         msg: &RpcMessage,
         transport: Option<&str>,
     ) -> Option<String> {
-        // Session-dependent reads (guilds, channels, relationships, ...)
-        // can only be answered from inside a Discord session. When a
-        // bridge client (e.g. the Vencord plugin) is connected, relay them
-        // there; writes with local validation relay inside their own arms,
-        // and everything falls back to the standalone stubs below.
-        if bridge_first_command(&msg.cmd)
-            && let Some(resp) = self.bridge_request(socket_id, client_id, msg).await
-        {
-            return Some(resp);
-        }
-
         match msg.cmd.as_str() {
             "SET_ACTIVITY" => {
                 self.handle_set_activity(socket_id, client_id, msg, transport)
                     .await
             }
 
-            // Discord only serves this to its private transport; a local
-            // socket gets INVALID_PERMISSIONS.
-            "CONNECTIONS_CALLBACK" => error_response(
-                &msg.cmd,
-                msg.nonce.as_deref(),
-                4006,
-                "Not authenticated or invalid scope",
-            ),
+            "CONNECTIONS_CALLBACK" => {
+                if let Some(resp) = self.bridge_request(socket_id, client_id, msg).await {
+                    Some(resp)
+                } else {
+                    error_response(
+                        &msg.cmd,
+                        msg.nonce.as_deref(),
+                        4006,
+                        "Not authenticated or invalid scope",
+                    )
+                }
+            }
 
             // Dispatches (voice events, activity join requests, ...) are
             // produced by Discord's client. dirpc cannot observe a Discord
@@ -119,12 +112,18 @@ impl ServerState {
                 self.handle_auth_command(socket_id, client_id, msg).await
             }
 
-            "GET_SELECTED_VOICE_CHANNEL" => serde_json::to_string(&json!({
-                "cmd": msg.cmd,
-                "data": null,
-                "nonce": msg.nonce,
-            }))
-            .ok(),
+            "GET_SELECTED_VOICE_CHANNEL" => {
+                if let Some(resp) = self.bridge_request(socket_id, client_id, msg).await {
+                    Some(resp)
+                } else {
+                    serde_json::to_string(&json!({
+                        "cmd": msg.cmd,
+                        "data": null,
+                        "nonce": msg.nonce,
+                    }))
+                    .ok()
+                }
+            }
 
             "GET_CURRENT_USER" => serde_json::to_string(&json!({
                 "cmd": msg.cmd,
@@ -170,18 +169,22 @@ impl ServerState {
             "SEND_ACTIVITY_JOIN_INVITE"
             | "CLOSE_ACTIVITY_JOIN_REQUEST"
             | "CLOSE_ACTIVITY_REQUEST" => {
-                self.forward_dispatch(json!({
-                    "cmd": msg.cmd,
-                    "data": msg.args.clone().unwrap_or(Value::Null),
-                    "nonce": msg.nonce,
-                }))
-                .await;
-                serde_json::to_string(&json!({
-                    "cmd": msg.cmd,
-                    "data": null,
-                    "nonce": msg.nonce,
-                }))
-                .ok()
+                if let Some(resp) = self.bridge_request(socket_id, client_id, msg).await {
+                    Some(resp)
+                } else {
+                    self.forward_dispatch(json!({
+                        "cmd": msg.cmd,
+                        "data": msg.args.clone().unwrap_or(Value::Null),
+                        "nonce": msg.nonce,
+                    }))
+                    .await;
+                    serde_json::to_string(&json!({
+                        "cmd": msg.cmd,
+                        "data": null,
+                        "nonce": msg.nonce,
+                    }))
+                    .ok()
+                }
             }
 
             "INVITE_BROWSER" => {
@@ -199,15 +202,21 @@ impl ServerState {
                 None
             }
 
-            // Known commands that need a real session (auth, guilds, voice
-            // capture, streaming, clips, purchases, ...): without a bridge
-            // they get INVALID_PERMISSIONS.
-            known if is_discord_command(known) => error_response(
-                known,
-                msg.nonce.as_deref(),
-                4006,
-                "Not authenticated or invalid scope",
-            ),
+            // Known commands without a local handler need a real session
+            // (guilds, channels, streaming, purchases, ...): relay them to a
+            // connected bridge client, else INVALID_PERMISSIONS.
+            known if is_discord_command(known) => {
+                if let Some(resp) = self.bridge_request(socket_id, client_id, msg).await {
+                    Some(resp)
+                } else {
+                    error_response(
+                        known,
+                        msg.nonce.as_deref(),
+                        4006,
+                        "Not authenticated or invalid scope",
+                    )
+                }
+            }
 
             other => {
                 warn!("Unknown RPC command: {}", other);

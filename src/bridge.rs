@@ -6,10 +6,9 @@ use compio::net::{TcpListener, TcpStream};
 use futures_util::StreamExt;
 use serde_json::json;
 use sockudo_ws::protocol::Message;
-use sockudo_ws::{CompioCompressedWebSocketStream, CompioWebSocketStream};
 use tracing::{debug, info, warn};
 
-use crate::transports::websocket::{WsReader, WsWriter, do_handshake};
+use crate::transports::websocket::{WsReader, WsWriter, do_handshake, split_ws};
 use crate::types::ActivityEvent;
 
 /// socket_id -> serialized JSON
@@ -48,7 +47,7 @@ pub async fn start_bridge(
     dispatcher: Arc<Dispatcher>,
 ) -> std::io::Result<()> {
     let state = Arc::new(BridgeState::new());
-    let mut dispatch_rx = server_state.dispatch_tx.new_receiver();
+    let mut dispatch_rx = server_state.bridge_tx.new_receiver();
 
     // Feed raw dispatches (voice events, voice-setting changes) to bridge
     // clients unchanged; the web client decides which ones it understands.
@@ -233,23 +232,8 @@ async fn handle_client(
 ) -> anyhow::Result<()> {
     let (stream, _client_id, leftover, compressed, _encoding) =
         do_handshake(stream, false, None).await?;
-    let config = crate::get_ws_config();
-
-    if compressed {
-        let deflate = config
-            .compression
-            .to_deflate_config()
-            .expect("compression is enabled in get_ws_config");
-        let ws = CompioCompressedWebSocketStream::server_with_leftover(
-            stream, config, deflate, leftover,
-        );
-        let (reader, writer) = ws.split();
-        serve_bridge(reader, writer, state, server_state).await;
-    } else {
-        let ws = CompioWebSocketStream::server_with_leftover(stream, config, leftover);
-        let (reader, writer) = ws.split();
-        serve_bridge(reader, writer, state, server_state).await;
-    }
+    let (reader, writer) = split_ws(stream, leftover, compressed);
+    serve_bridge(reader, writer, state, server_state).await;
     Ok(())
 }
 

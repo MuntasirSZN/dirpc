@@ -28,10 +28,10 @@ pub struct ServerState {
     pub activity_tx: async_broadcast::Sender<ActivityEvent>,
     /// Raw dispatch payloads (voice events, voice-setting changes) forwarded
     /// to bridge clients, which is how the Discord web client observes them.
-    pub dispatch_tx: async_broadcast::Sender<Arc<str>>,
+    pub bridge_tx: async_broadcast::Sender<Arc<str>>,
     // async-broadcast closes a channel when its last receiver drops; keep one
     // alive so the bridge can subscribe at startup.
-    _dispatch_keepalive: async_broadcast::Receiver<Arc<str>>,
+    _bridge_keepalive: async_broadcast::Receiver<Arc<str>>,
     /// Self mute/deafen state reported by `GET_VOICE_SETTINGS`.
     pub voice_mute: Atomic,
     pub voice_deaf: Atomic,
@@ -145,14 +145,14 @@ impl ServerState {
     fn construct() -> (Self, async_broadcast::Receiver<ActivityEvent>) {
         let (mut activity_tx, activity_rx) = broadcast(64);
         activity_tx.set_overflow(true);
-        let (mut dispatch_tx, dispatch_rx) = broadcast(256);
-        dispatch_tx.set_overflow(true);
+        let (mut bridge_tx, dispatch_rx) = broadcast(256);
+        bridge_tx.set_overflow(true);
         (
             Self {
                 next_socket_id: Atomic::new(1),
                 activity_tx,
-                dispatch_tx,
-                _dispatch_keepalive: dispatch_rx,
+                bridge_tx,
+                _bridge_keepalive: dispatch_rx,
                 voice_mute: Atomic::new(0),
                 voice_deaf: Atomic::new(0),
                 sockets: HashMap::default(),
@@ -217,7 +217,7 @@ impl ServerState {
             return;
         };
         let shared: Arc<str> = Arc::from(text.as_str());
-        let _ = self.dispatch_tx.try_broadcast(shared.clone());
+        let _ = self.bridge_tx.try_broadcast(shared.clone());
 
         if let Some(evt) = payload.get("evt").and_then(Value::as_str) {
             let data = payload.get("data").unwrap_or(&Value::Null);
@@ -373,7 +373,7 @@ impl ServerState {
         });
         let text = serde_json::to_string(&payload).ok()?;
         let shared: Arc<str> = Arc::from(text.as_str());
-        let _ = self.dispatch_tx.try_broadcast(shared);
+        let _ = self.bridge_tx.try_broadcast(shared);
 
         // AUTHORIZE and the AUTHENTICATE identify flow may wait on a human
         // interacting with the consent modal.

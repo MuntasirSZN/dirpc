@@ -6,7 +6,7 @@ use std::sync::Arc;
 /// Fake bridge client that answers one relayed AUTHENTICATE identify request.
 fn spawn_fake_auth_bridge(state: &Arc<ServerState>) {
     let bridge_state = state.clone();
-    let mut bridge_rx = state.dispatch_tx.new_receiver();
+    let mut bridge_rx = state.bridge_tx.new_receiver();
     let task = compio::runtime::spawn(async move {
         let request = bridge_rx.recv().await.expect("relayed request");
         let request: Value = serde_json::from_str(&request).unwrap();
@@ -79,7 +79,7 @@ async fn test_bridge_relay_answers_session_query() {
     // Fake bridge client: answer the relayed request off the dispatch feed.
     let (req_tx, req_rx) = futures_channel::oneshot::channel::<Value>();
     let bridge_state = state.clone();
-    let mut bridge_rx = state.dispatch_tx.new_receiver();
+    let mut bridge_rx = state.bridge_tx.new_receiver();
     let _bridge_task = compio::runtime::spawn(async move {
         let request = bridge_rx.recv().await.expect("relayed request");
         let request: Value = serde_json::from_str(&request).unwrap();
@@ -281,7 +281,7 @@ async fn test_authorize_rpc_token_relayed_to_bridge() {
 
     let (req_tx, req_rx) = futures_channel::oneshot::channel::<Value>();
     let bridge_state = state.clone();
-    let mut bridge_rx = state.dispatch_tx.new_receiver();
+    let mut bridge_rx = state.bridge_tx.new_receiver();
     let _bridge_task = compio::runtime::spawn(async move {
         let request = bridge_rx.recv().await.expect("relayed request");
         let request: Value = serde_json::from_str(&request).unwrap();
